@@ -7,6 +7,10 @@ import pandas as pd
 MIN_VOTE_MINUTES = 100
 MIN_DAYS = 3
 MAX_UNCLEAR = 0.2
+MIN_RAMPS_PER_DAY = 5
+RAMP_AGREE = 0.8
+STUCK_TIME = pd.Timedelta("60min")
+MAX_GAP = pd.Timedelta("15min")
 UNITS = {"W": 1, "kW": 1000}
 
 
@@ -25,13 +29,30 @@ def as_list(names):
     return [names] if isinstance(names, str) else list(names)
 
 
+def to_numbers(column, name):
+    numbers = pd.to_numeric(column, errors="coerce")
+    if numbers.notna().sum() < 0.8 * column.notna().sum():
+        raise ValueError(f'Many values in "{name}" are not numbers. If they look like '
+                         '12,5 then set "decimal": "," in the profile.')
+    return numbers
+
+
 def add_columns(raw, names):
     """Add columns together. A '-' in front of a name flips its sign."""
     total = 0.0
     for name in as_list(names):
         sign = -1 if name.startswith("-") else 1
-        total = total + sign * pd.to_numeric(raw[name.removeprefix("-")], errors="coerce")
+        column = name.removeprefix("-")
+        total = total + sign * to_numbers(raw[column], column)
     return total
+
+
+def find_stuck(values):
+    """True where a reading sits on one non-zero value for an hour or more."""
+    run = values.ne(values.shift()).cumsum().to_numpy()
+    groups = values.index.to_series().groupby(run)
+    length = groups.transform("max") - groups.transform("min")
+    return (length >= STUCK_TIME).to_numpy() & values.ne(0).to_numpy()
 
 
 def load_site(path, profile):
@@ -46,7 +67,8 @@ def load_site(path, profile):
     if unit not in UNITS:
         raise ValueError('"unit" must be "W" or "kW"')
 
-    raw = pd.read_csv(path, sep=profile.get("separator", ","), skipinitialspace=True,
+    raw = pd.read_csv(path, sep=profile.get("separator", ","),
+                      decimal=profile.get("decimal", "."), skipinitialspace=True,
                       usecols=lambda c: c.strip() in wanted)
     raw.columns = [c.strip() for c in raw.columns]
     missing = sorted(wanted - set(raw.columns))
@@ -69,21 +91,26 @@ def load_site(path, profile):
     df = df[df.index.notna()].sort_index()
 
     gap = df.index.to_series().diff().median()
-    if gap > pd.Timedelta("15min"):
+    if gap > MAX_GAP:
         raise ValueError("Readings are over 15 minutes apart, too slow for this check.")
-    df = df.resample("5min").mean().dropna()
-    return df[df["generator"].abs() < 50]    # skip generator periods
+
+    stuck_hours = {}
+    for p in phases:
+        name = f"Grid_CT_{p}_W"
+        stuck = find_stuck(df[name])
+        stuck_hours[p] = int(stuck.sum()) * gap / pd.Timedelta("1h")
+        df[name] = df[name].mask(stuck)
+
+    df = df.resample("5min").mean()
+    df = df[df["generator"].abs() < 50]      # skip generator periods and gaps
+    df.attrs["stuck_hours"] = stuck_hours
+    return df
 
 
-def check_phase(df, phase, rated_w, phase_count=3):
-    inv = df[f"Inv_Out_{phase}_W"]
-    grid = df[f"Grid_CT_{phase}_W"]
-    tolerance = max(100, 0.02 * rated_w / phase_count) + 0.05 * inv.abs()
-
-    # Both of these estimate house load, which can't be negative.
+def check_energy(inv, grid, tolerance):
+    """House load can't be negative. Is that true as read, or only when flipped?"""
     as_read_ok = inv + grid >= -tolerance
     flipped_ok = inv - grid >= -tolerance
-
     rows = pd.DataFrame({
         "normal": as_read_ok & ~flipped_ok,
         "reversed": ~as_read_ok & flipped_ok,
@@ -102,21 +129,62 @@ def check_phase(df, phase, rated_w, phase_count=3):
     labels = share[usable].map(lambda s: "reversed" if s >= 0.9 else "normal")
 
     if unclear.sum() > MAX_UNCLEAR * (usable.sum() + unclear.sum()):
-        return "can't tell", f"{unclear.sum()} days give mixed or impossible readings"
+        return None, f"{unclear.sum()} days give mixed or impossible readings"
     if len(labels) < MIN_DAYS:
-        return "can't tell", f"only {len(labels)} usable days"
+        return None, f"only {len(labels)} usable days"
     if labels.nunique() == 1:
-        verdict = "likely" if labels.iloc[0] == "reversed" else "unlikely"
-        return verdict, f"all {len(labels)} usable days look {labels.iloc[0]}"
+        return labels.iloc[0], f"all {len(labels)} usable days look {labels.iloc[0]}"
 
     changed = labels[labels != labels.shift()].index[1:]
     if len(changed) == 1:
         before = labels[labels.index < changed[0]]
         after = labels[labels.index >= changed[0]]
         if min(len(before), len(after)) >= 2:
-            return "can't tell", (f"changed from {before.iloc[0]} to {after.iloc[0]} "
-                                  f"around {changed[0].date()}")
-    return "can't tell", "the days disagree with each other"
+            return None, (f"changed from {before.iloc[0]} to {after.iloc[0]} "
+                          f"around {changed[0].date()}")
+    return None, "the days disagree with each other"
+
+
+def check_ramps(inv, grid, tolerance):
+    """When inverter output rises, grid import should fall by about as much."""
+    previous = grid.shift()
+    use = (
+        (inv.index.to_series().diff() <= MAX_GAP)
+        & (inv.diff().abs() >= 3 * tolerance)
+        & (grid.abs() > 2 * tolerance)
+        & (previous.abs() > 2 * tolerance)
+        & (grid * previous > 0)
+    )
+    ratio = (grid.diff() / inv.diff())[use]
+    days = ratio.groupby(ratio.index.normalize())
+    daily = days.median()[days.size() >= MIN_RAMPS_PER_DAY]
+    if len(daily) < MIN_DAYS:
+        return None
+    for name, expected in (("normal", -1), ("reversed", 1)):
+        if ((daily - expected).abs() <= 0.4).mean() >= RAMP_AGREE:
+            return name
+    return None
+
+
+def check_phase(df, phase, rated_w, phase_count=3):
+    data = df[[f"Inv_Out_{phase}_W", f"Grid_CT_{phase}_W"]].dropna()
+    if data.empty:
+        return "can't tell", "no usable readings, they are blank or stuck"
+    inv, grid = data.iloc[:, 0], data.iloc[:, 1]
+    if (grid == 0).all():
+        return "can't tell", "the grid reading is zero the whole time"
+    tolerance = max(100, 0.02 * rated_w / phase_count) + 0.05 * inv.abs()
+
+    energy, reason = check_energy(inv, grid, tolerance)
+    ramps = check_ramps(inv, grid, tolerance)
+    if energy is None:
+        if ramps:
+            reason += f"; ramps alone suggest {ramps}"
+        return "can't tell", reason
+    if ramps and ramps != energy:
+        return "can't tell", f"{reason}, but ramps suggest {ramps}"
+    reason += "; ramps agree" if ramps else "; no clear ramps to compare"
+    return ("likely" if energy == "reversed" else "unlikely"), reason
 
 
 def main():
@@ -138,11 +206,16 @@ def main():
     print("Is the grid reading reversed?")
     for p, (verdict, reason) in results.items():
         print(f"  {p}: {verdict} ({reason})")
+    for p, hours in site.attrs["stuck_hours"].items():
+        if hours >= 1:
+            print(f"Warning: {p} was stuck on one value for {hours:.0f} hours. "
+                  "Those readings were ignored.")
     print(f"Sign settings came from: {profile['sign_source']}")
     if any(verdict == "likely" for verdict, _ in results.values()):
         print("Possible causes: a backwards sensor, a sensor on the wrong phase,")
         print("an unmeasured power source, or the wrong signs in the profile.")
-        print("Check on site first.")
+        print("To confirm: at night, with battery discharge disabled in the settings,")
+        print("switch on a big load on that phase. Grid import should rise.")
 
 
 if __name__ == "__main__":
