@@ -1,6 +1,7 @@
 import sys
 import pandas as pd
 
+# "Site AH" is also in this log, but it is mislabelled: it really counts Wh.
 COLUMNS = {
     "Seq": "seconds",
     "Power W": "load_w",
@@ -9,7 +10,6 @@ COLUMNS = {
     "GRID V": "grid_v",
     "GRID A": "grid_a",
     "Pv AH": "pv_ah",
-    "Site AH": "load_wh",      # labelled AH, but it is really Wh
 }
 
 
@@ -21,13 +21,16 @@ def load_csv(path):
         raise ValueError(f"Missing columns: {missing}")
     df = raw[list(COLUMNS)].rename(columns=COLUMNS)
     df = df.apply(pd.to_numeric, errors="coerce").dropna()
-    df = df.drop_duplicates("seconds").sort_values("seconds")
-    df = df.reset_index(drop=True)
+    if not df["seconds"].is_monotonic_increasing:
+        raise ValueError("Seq goes backwards: the logger restarted. Split the file first.")
+    df = df.drop_duplicates("seconds").reset_index(drop=True)
     df["battery_w"] = df["battery_v"] * df["battery_a"]
     return df
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("Usage: python loader.py yourfile.csv")
     data = load_csv(sys.argv[1])
     minutes = (data["seconds"].iloc[-1] - data["seconds"].iloc[0]) / 60
     print(f"{len(data)} rows, {minutes:.1f} minutes")
