@@ -9,16 +9,19 @@ MIN_EVENTS = 2
 
 
 def pv_limit_w(df, start, end):
-    """The most power PV could have been making in this period."""
+    """The most power PV could have been making, or None if we can't tell."""
     part = df[(df["seconds"] >= start) & (df["seconds"] <= end)]
     if len(part) < 2:
         return None
-    hours = (part["seconds"].iloc[-1] - part["seconds"].iloc[0]) / 3600
-    amps = (part["pv_ah"].iloc[-1] - part["pv_ah"].iloc[0]) / hours
-    return amps * PV_MAX_V
+    seconds = part["seconds"].iloc[-1] - part["seconds"].iloc[0]
+    used_ah = part["pv_ah"].iloc[-1] - part["pv_ah"].iloc[0]
+    if seconds < 60 or used_ah < 0:      # too short, or the counter reset
+        return None
+    return used_ah / (seconds / 3600) * PV_MAX_V
 
 
 def find_events(df):
+    """Find big load changes that neither the battery nor PV can explain."""
     events, last = [], None
     jumps = df["load_w"].diff().abs()
     for i in range(3, len(df) - 3):
@@ -65,6 +68,8 @@ def check(df):
 
 
 if __name__ == "__main__":
+    if len(sys.argv) != 2:
+        sys.exit("Usage: python dead_grid.py yourfile.csv")
     verdict, reason, events = check(load_csv(sys.argv[1]))
     print(f"Dead grid reading: {verdict}\n{reason}")
     for e in events:
