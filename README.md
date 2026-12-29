@@ -105,13 +105,14 @@ If the two disagree, the answer is "can't tell".
 ## Tested on
 
 - **One real log:** 41 minutes from a Deye 5 kW hybrid inverter, shared with permission. The grid current reads zero throughout. The cause isn't confirmed: it could be the sensor or the wrong register.
+- **Ten simulated home situations:** five houses each, with an inverter that reacts to its sensor. It caught every reversed sensor and never blamed a healthy one. Run `python exam.py` to repeat it.
 - **Three simulated sites:** one year each, not included here. The reversed check gave the right answer on all three.
 
 **The reversed check has not been tested on a real site yet.**
 
 ## Known limits
 
-- The simulated inverters don't react to a bad sensor. Real ones do.
+- Simulated inverters are simpler than real ones.
 - "Likely" means the reading is wrong, not that the sensor is backwards. The cause could also be a sensor on the wrong phase, an unmeasured power source, or wrong signs in the profile.
 - Wrong signs in a profile give confident wrong answers.
 - The dead reading check only reads one CSV layout so far.

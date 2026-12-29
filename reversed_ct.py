@@ -10,7 +10,7 @@ MAX_UNCLEAR = 0.2
 MIN_RAMPS_PER_DAY = 5
 RAMP_AGREE = 0.8
 STUCK_TIME = pd.Timedelta("60min")
-MAX_GAP = pd.Timedelta("15min")
+MAX_GAP = pd.Timedelta("20min")   # 15-minute loggers can run late
 UNITS = {"W": 1, "kW": 1000}
 PROFILE_KEYS = {"timestamp", "time_format", "unit", "separator", "decimal", "encoding",
                 "skip_rows", "sign_source", "generator", "phases", "notes"}
@@ -102,7 +102,7 @@ def load_site(path, profile):
 
     gap = df.index.to_series().diff().median()
     if gap > MAX_GAP:
-        raise ValueError("Readings are over 15 minutes apart, too slow for this check.")
+        raise ValueError("Readings are over 20 minutes apart, too slow for this check.")
 
     stuck_hours = {}
     for p in phases:
@@ -140,7 +140,7 @@ def check_energy(inv, grid, tolerance):
     labels = share[usable].map(lambda s: "reversed" if s >= 0.9 else "normal")
 
     if unclear.sum() > MAX_UNCLEAR * (usable.sum() + unclear.sum()):
-        return None, f"{unclear.sum()} days give mixed or impossible readings"
+        return None, f"{unclear.sum()} days have readings that conflict, so check for a hidden power source or a wrong battery sign"
     if len(labels) < MIN_DAYS:
         return None, f"only {len(labels)} usable days"
     if labels.nunique() == 1:
@@ -253,3 +253,4 @@ def main():
 
 if __name__ == "__main__":
     main()
+

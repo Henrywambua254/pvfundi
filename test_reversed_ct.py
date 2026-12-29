@@ -231,3 +231,7 @@ def test_included_profiles_load():
     assert files
     for file in files:
         load_profile(file)
+
+
+def test_slightly_late_logger_is_accepted(tmp_path):
+    assert len(load_site(write_site(tmp_path, "902s"), profile())) == 10
