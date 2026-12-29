@@ -77,7 +77,7 @@ python reversed_ct.py yourfile.csv --profile profiles/yourbrand.json --rated 500
 - After that, grid **import** and battery **discharge** must both be positive.
 - `sign_source` says how you know the signs are right. Never work them out from a site you suspect is faulty.
 - Don't use a three-phase total as one phase. It can hide a reversed sensor.
-- You need at least three days of data, with readings no more than 15 minutes apart.
+- You need at least three days of data, with readings no more than 15 minutes apart. Two weeks or more is better, because days when the battery covers the house may not count.
 
 Optional settings:
 
@@ -105,10 +105,11 @@ If the two disagree, the answer is "can't tell".
 ## Tested on
 
 - **One real log:** 41 minutes from a Deye 5 kW hybrid inverter, shared with permission. The grid current reads zero throughout. The cause isn't confirmed: it could be the sensor or the wrong register.
+- **One real year from a 5 kW hybrid home** in the Philippines, with no reported fault [1]. The answer was "unlikely" on all 128 usable days, and "likely" when we flipped the sign ourselves. This export has no battery power, so it is a weaker test than usual.
 - **Ten simulated home situations:** five houses each, with an inverter that reacts to its sensor. It caught every reversed sensor and never blamed a healthy one. Run `python exam.py` to repeat it.
 - **Three simulated sites:** one year each, not included here. The reversed check gave the right answer on all three.
 
-**The reversed check has not been tested on a real site yet.**
+**The reversed check has not been tested on a real site with a confirmed reversed sensor yet.**
 
 ## Known limits
 
@@ -125,6 +126,10 @@ Have a qualified electrician check the site before anyone touches the wiring.
 ## Got data?
 
 Logs from real sites are very welcome, especially where a technician confirmed the fault. Remove names, serial numbers and locations first, then open an issue.
+
+## Data credit
+
+[1] J. B. Batacandolo, "One year of five-minute monitoring data from a residential solar PV-battery system, Capiz, Philippines", Mendeley Data, V1, 2026, doi: 10.17632/yv5gycj2dc.1. Licensed CC BY 4.0. The data is not included in this repository.
 
 ## Licence
 
