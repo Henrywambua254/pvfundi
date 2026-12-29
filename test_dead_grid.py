@@ -1,7 +1,7 @@
 from pathlib import Path
 import pandas as pd
 import pytest
-from dead_grid import check
+from dead_grid import check, pv_limit_w
 from loader import load_csv
 
 REAL_FILE = "deye_5k_sample.csv"
@@ -43,6 +43,25 @@ def test_pv_carries_house():
 
 def test_grid_is_off():
     assert check(make("battery", grid_v=5.0))[0] == "can't tell"
+
+
+def test_short_pv_window_is_not_trusted():
+    assert pv_limit_w(make("pv"), 0, 30) is None
+
+
+def test_pv_counter_reset_is_not_trusted():
+    df = make("pv")
+    df.loc[10:, "pv_ah"] = 0.0
+    assert pv_limit_w(df, 0, 180) is None
+
+
+def test_logger_restart_is_refused(tmp_path):
+    path = tmp_path / "log.csv"
+    row = ";500;53;230;0;0;1\n"
+    path.write_text("Seq;Power W;BatCHG V;GRID V;GRID A;BatCur A;Pv AH\n"
+                    + "10" + row + "20" + row + "10" + row)
+    with pytest.raises(ValueError, match="restarted"):
+        load_csv(path)
 
 
 @pytest.mark.skipif(not Path(REAL_FILE).exists(), reason="no real file")
