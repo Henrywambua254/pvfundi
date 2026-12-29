@@ -1,0 +1,75 @@
+import sys
+from loader import load_csv
+
+GRID_ON_V = 180
+MIN_STEP_W = 500
+BATTERY_SHARE = 0.15
+PV_MAX_V = 500       # inverter's maximum PV voltage
+MIN_EVENTS = 2
+
+
+def pv_limit_w(df, start, end):
+    """The most power PV could have been making in this period."""
+    part = df[(df["seconds"] >= start) & (df["seconds"] <= end)]
+    if len(part) < 2:
+        return None
+    hours = (part["seconds"].iloc[-1] - part["seconds"].iloc[0]) / 3600
+    amps = (part["pv_ah"].iloc[-1] - part["pv_ah"].iloc[0]) / hours
+    return amps * PV_MAX_V
+
+
+def find_events(df):
+    events, last = [], None
+    jumps = df["load_w"].diff().abs()
+    for i in range(3, len(df) - 3):
+        t = df["seconds"].iloc[i]
+        if jumps.iloc[i] < MIN_STEP_W or (last is not None and t - last < 60):
+            continue
+        if df["grid_v"].iloc[i - 3:i + 4].min() < GRID_ON_V:
+            continue
+        before = df.iloc[i - 3:i].median()
+        after = df.iloc[i + 1:i + 4].median()
+        change = after - before
+        step = abs(change["load_w"])
+        if step < MIN_STEP_W:
+            continue
+        if abs(change["battery_w"]) > BATTERY_SHARE * step:
+            continue
+        limits = [
+            pv_limit_w(df, t - 180, df["seconds"].iloc[i - 1]),
+            pv_limit_w(df, t, t + 180),
+        ]
+        if None in limits or max(limits) >= step:
+            continue
+        last = t
+        events.append({
+            "seq": int(t),
+            "load_change_w": change["load_w"],
+            "expected_a": step / before["grid_v"],
+            "grid_change_a": abs(change["grid_a"]),
+        })
+    return events
+
+
+def check(df):
+    events = find_events(df)
+    if len(events) < MIN_EVENTS:
+        return "can't tell", "Not enough load changes that only the grid could explain.", events
+    grid_on = df.loc[df["grid_v"] >= GRID_ON_V, "grid_a"]
+    flat = grid_on.max() - grid_on.min() < 0.2
+    if flat and all(e["grid_change_a"] < 0.1 * e["expected_a"] for e in events):
+        return "likely", "The grid appears to supply the house, but its reading never moves.", events
+    if all(e["grid_change_a"] >= 0.5 * e["expected_a"] for e in events):
+        return "unlikely", "The grid reading responds when the load changes.", events
+    return "can't tell", "The grid reading responds only some of the time.", events
+
+
+if __name__ == "__main__":
+    verdict, reason, events = check(load_csv(sys.argv[1]))
+    print(f"Dead grid reading: {verdict}\n{reason}")
+    for e in events:
+        print(f"  Seq {e['seq']}: load {e['load_change_w']:+.0f} W, "
+              f"expected about {e['expected_a']:.1f} A, saw {e['grid_change_a']:.1f} A")
+    if verdict == "likely":
+        print("Check the register first, then the sensor and its wiring.")
+        print("Cannot rule out: a generator or another unmeasured source.")
