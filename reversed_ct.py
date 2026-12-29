@@ -1,32 +1,84 @@
 import argparse
+import json
+import sys
+from pathlib import Path
 import pandas as pd
 
-PHASES = ["L1", "L2", "L3"]
 MIN_VOTE_MINUTES = 100
 MIN_DAYS = 3
 MAX_UNCLEAR = 0.2
+UNITS = {"W": 1, "kW": 1000}
 
 
-def load_site(path, export_positive=False):
-    cols = ["Timestamp_EAT", "Gen_Power_W"]
-    cols += [f"Grid_CT_{p}_W" for p in PHASES]
-    cols += [f"Inv_Out_{p}_W" for p in PHASES]
-    df = pd.read_csv(path, usecols=cols, parse_dates=["Timestamp_EAT"])
-    df = df.set_index("Timestamp_EAT").sort_index()
+def load_profile(path):
+    profile = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    missing = [k for k in ("timestamp", "phases", "sign_source") if not profile.get(k)]
+    if missing:
+        raise ValueError(f"The profile is missing: {missing}")
+    for name, phase in profile["phases"].items():
+        if not phase.get("grid") or not phase.get("inverter"):
+            raise ValueError(f"Phase {name} needs both 'grid' and 'inverter' columns")
+    return profile
+
+
+def as_list(names):
+    return [names] if isinstance(names, str) else list(names)
+
+
+def add_columns(raw, names):
+    """Add columns together. A '-' in front of a name flips its sign."""
+    total = 0.0
+    for name in as_list(names):
+        sign = -1 if name.startswith("-") else 1
+        total = total + sign * pd.to_numeric(raw[name.removeprefix("-")], errors="coerce")
+    return total
+
+
+def load_site(path, profile):
+    phases = profile["phases"]
+    generator = as_list(profile.get("generator", []))
+    names = list(generator)
+    for phase in phases.values():
+        names += as_list(phase["grid"]) + as_list(phase["inverter"])
+    wanted = {n.removeprefix("-") for n in names} | {profile["timestamp"]}
+
+    unit = profile.get("unit", "W")
+    if unit not in UNITS:
+        raise ValueError('"unit" must be "W" or "kW"')
+
+    raw = pd.read_csv(path, sep=profile.get("separator", ","), skipinitialspace=True,
+                      usecols=lambda c: c.strip() in wanted)
+    raw.columns = [c.strip() for c in raw.columns]
+    missing = sorted(wanted - set(raw.columns))
+    if missing:
+        raise ValueError(f"Columns not found in the CSV: {missing}")
+
+    try:
+        times = pd.to_datetime(raw[profile["timestamp"]],
+                               format=profile.get("time_format", "ISO8601"))
+    except ValueError:
+        raise ValueError('Could not read the times. Set "time_format" in the profile, '
+                         'for example "%d/%m/%Y %H:%M".') from None
+
+    data = {"generator": add_columns(raw, generator) if generator else 0.0}
+    for p, phase in phases.items():
+        data[f"Grid_CT_{p}_W"] = add_columns(raw, phase["grid"])
+        data[f"Inv_Out_{p}_W"] = add_columns(raw, phase["inverter"])
+    df = pd.DataFrame(data, index=raw.index) * UNITS[unit]
+    df.index = pd.DatetimeIndex(times)
+    df = df[df.index.notna()].sort_index()
+
     gap = df.index.to_series().diff().median()
     if gap > pd.Timedelta("15min"):
         raise ValueError("Readings are over 15 minutes apart, too slow for this check.")
-    if export_positive:                      # make import positive everywhere
-        for p in PHASES:
-            df[f"Grid_CT_{p}_W"] *= -1
     df = df.resample("5min").mean().dropna()
-    return df[df["Gen_Power_W"] < 50]        # skip generator periods
+    return df[df["generator"].abs() < 50]    # skip generator periods
 
 
-def check_phase(df, phase, rated_w):
+def check_phase(df, phase, rated_w, phase_count=3):
     inv = df[f"Inv_Out_{phase}_W"]
     grid = df[f"Grid_CT_{phase}_W"]
-    tolerance = max(100, 0.02 * rated_w / 3) + 0.05 * inv.abs()
+    tolerance = max(100, 0.02 * rated_w / phase_count) + 0.05 * inv.abs()
 
     # Both of these estimate house load, which can't be negative.
     as_read_ok = inv + grid >= -tolerance
@@ -67,21 +119,31 @@ def check_phase(df, phase, rated_w):
     return "can't tell", "the days disagree with each other"
 
 
-if __name__ == "__main__":
+def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("csv")
+    parser.add_argument("--profile", required=True, help="JSON file describing the CSV")
     parser.add_argument("--rated", type=float, required=True, help="inverter size in W")
-    parser.add_argument("--export-positive", action="store_true",
-                        help="use if the meter counts export as positive")
     args = parser.parse_args()
     if args.rated < 1000:
         parser.error("--rated is in watts, so 50 kW is 50000")
-    site = load_site(args.csv, args.export_positive)
+    try:
+        profile = load_profile(args.profile)
+        site = load_site(args.csv, profile)
+    except (OSError, ValueError) as error:
+        sys.exit(f"Error: {error}")
+
+    phases = profile["phases"]
+    results = {p: check_phase(site, p, args.rated, len(phases)) for p in phases}
     print("Is the grid reading reversed?")
-    results = {p: check_phase(site, p, args.rated) for p in PHASES}
     for p, (verdict, reason) in results.items():
         print(f"  {p}: {verdict} ({reason})")
+    print(f"Sign settings came from: {profile['sign_source']}")
     if any(verdict == "likely" for verdict, _ in results.values()):
         print("Possible causes: a backwards sensor, a sensor on the wrong phase,")
-        print("an unmeasured power source, or the wrong sign setting for this brand.")
+        print("an unmeasured power source, or the wrong signs in the profile.")
         print("Check on site first.")
+
+
+if __name__ == "__main__":
+    main()
