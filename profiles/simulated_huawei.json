@@ -1,0 +1,11 @@
+{
+  "timestamp": "Timestamp_EAT",
+  "unit": "W",
+  "sign_source": "simulator script",
+  "generator": ["Gen_Power_W"],
+  "phases": {
+    "L1": {"grid": ["-Grid_CT_L1_W"], "inverter": ["Inv_Out_L1_W"]},
+    "L2": {"grid": ["-Grid_CT_L2_W"], "inverter": ["Inv_Out_L2_W"]},
+    "L3": {"grid": ["-Grid_CT_L3_W"], "inverter": ["Inv_Out_L3_W"]}
+  }
+}
