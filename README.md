@@ -47,19 +47,31 @@ Check the register first, then the sensor and its wiring.
 Cannot rule out: a generator or another unmeasured source.
 ```
 
-To run the reversed check on a three-phase site:
+## Check your own data for a reversed sensor
 
 ```
-python reversed_ct.py yourfile.csv --rated 50000
+python reversed_ct.py yourfile.csv --profile profiles/yourbrand.json --rated 5000
 ```
 
-`--rated` is the inverter size in watts. Add `--export-positive` if your meter counts export as positive.
+`--rated` is the inverter size in watts. The profile is a small file that describes your CSV. This example is for a single-phase home:
 
-The CSV needs these columns:
+```json
+{
+  "timestamp": "Time",
+  "time_format": "%d/%m/%Y %H:%M",
+  "unit": "W",
+  "sign_source": "vendor manual",
+  "phases": {
+    "L1": {"grid": ["Grid CT Power"], "inverter": ["PV1", "PV2", "Battery"]}
+  }
+}
+```
 
-- `Timestamp_EAT` and `Gen_Power_W`
-- `Grid_CT_L1_W`, `Grid_CT_L2_W` and `Grid_CT_L3_W`
-- `Inv_Out_L1_W`, `Inv_Out_L2_W` and `Inv_Out_L3_W`
+- Columns in a list are added together. A `-` in front flips the sign.
+- After that, grid **import** and battery **discharge** must both be positive.
+- `sign_source` says how you know the signs are right. Never work them out from a site you suspect is faulty.
+- Don't use a three-phase total as one phase. It can hide a reversed sensor.
+- You need at least three days of data, with readings no more than 15 minutes apart.
 
 ## How it works
 
@@ -77,9 +89,11 @@ The CSV needs these columns:
 ## Known limits
 
 - The simulated inverters don't react to a bad sensor. Real ones do.
-- "Likely" means the reading is wrong, not that the sensor is backwards. It could also be on the wrong phase, there could be an unmeasured power source, or the sign setting could be wrong for that brand.
-- The wrong sign setting gives confident wrong answers.
-- Each check only reads one CSV layout so far.
+- "Likely" means the reading is wrong, not that the sensor is backwards. It could also be on the wrong phase, there could be an unmeasured power source, or the signs in the profile could be wrong.
+- Wrong signs in a profile give confident wrong answers.
+- The dead reading check only reads one CSV layout so far.
+- No real brand has a confirmed profile yet.
+- If a battery covers the house every night, the answer will often be "can't tell".
 - All thresholds are first guesses.
 
 Have a qualified electrician check the site before anyone touches the wiring.
