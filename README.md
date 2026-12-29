@@ -11,6 +11,8 @@
   <img alt="MIT licence" src="https://img.shields.io/badge/Licence-MIT-green?style=for-the-badge">
 </p>
 
+  <img alt="Tests" src="https://img.shields.io/github/actions/workflow/status/Henrywambua254/pvfundi/tests.yml?branch=main&style=for-the-badge&label=tests">
+
 "Fundi" is Swahili for a skilled technician.
 
 ## The problem
