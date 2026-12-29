@@ -235,3 +235,12 @@ def test_included_profiles_load():
 
 def test_slightly_late_logger_is_accepted(tmp_path):
     assert len(load_site(write_site(tmp_path, "902s"), profile())) == 10
+
+
+def test_a_few_bad_times_are_skipped(tmp_path):
+    df = pd.DataFrame({"Time": pd.date_range("2025-01-01", periods=40, freq="1min").astype(str)})
+    df["Grid"], df["PV"], df["Battery"] = 1000.0, 400.0, 100.0
+    df.loc[5, "Time"] = "9/5/2026 21:40"
+    path = tmp_path / "mixed.csv"
+    df.to_csv(path, index=False)
+    assert load_site(path, profile()).attrs["bad_times"] == 1

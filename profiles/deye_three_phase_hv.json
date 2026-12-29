@@ -1,0 +1,12 @@
+{
+  "timestamp": "Updated Time",
+  "unit": "W",
+  "sign_source": "Grid Status says purchasing when grid power is positive",
+  "notes": "Deye 50 kW three-phase HV hybrid, detailed 5-minute export.",
+  "generator": ["Total Gen Power(W)"],
+  "phases": {
+    "L1": {"grid": ["External CT1 Power(W)"], "inside": ["Grid Power L1(W)"], "inverter": ["Inverter Output Power L1(W)"]},
+    "L2": {"grid": ["External CT2 Power(W)"], "inside": ["Grid Power L2(W)"], "inverter": ["Inverter Output Power L2(W)"]},
+    "L3": {"grid": ["External CT3 Power(W)"], "inside": ["Grid Power L3(W)"], "inverter": ["Inverter Output Power L3(W)"]}
+  }
+}

@@ -24,8 +24,9 @@ Solar apps show graphs, but they rarely tell you when a reading is wrong. If the
 |---|---|
 | `dead_grid.py` | Is the grid reading stuck while the grid supplies the house? |
 | `reversed_ct.py` | Is the grid reading backwards on any phase? |
+| `compare_ct.py` | Does the external clamp agree with the sensor inside the inverter? |
 
-Each check answers **likely**, **unlikely** or **can't tell**, with a reason.
+The first two answer **likely**, **unlikely** or **can't tell**, with a reason. The third answers **working**, **reversed**, **dead**, **wrong size** or **can't tell**.
 
 The reversed check also points out:
 
@@ -91,6 +92,16 @@ Optional settings:
 | `encoding` | the file won't open as normal text | `"latin-1"` |
 | `generator` | the site has a generator column | `["Gen Power"]` |
 
+## Compare a clamp with the inverter
+
+Some inverters record two grid readings: one from the external clamp and one from inside the inverter. Comparing them is the most direct check, because it needs no guessing about load, battery or sunshine.
+
+```
+python compare_ct.py yourfile.csv --profile profiles/deye_three_phase_hv.json --rated 50000
+```
+
+The profile needs an extra `inside` column for each phase. "Dead" can also mean the clamp was never fitted.
+
 ## How it works
 
 **Dead reading:** finds big load changes that the battery and solar can't explain. The grid must have supplied them, so its reading should have moved.
@@ -105,6 +116,7 @@ If the two disagree, the answer is "can't tell".
 ## Tested on
 
 - **One real log:** 41 minutes from a Deye 5 kW hybrid inverter, shared with permission. The grid current reads zero throughout. The cause isn't confirmed: it could be the sensor or the wrong register.
+- **Two real 50 kW Deye sites**, six months each [2]. At one site, the external clamps matched the inverter's own sensors within about 1%, and both checks correctly found nothing wrong. When we flipped the sign ourselves, both checks caught it. At the other site, the external clamps read 5% or less of the real value, so they are dead or were never fitted.
 - **One real year from a 5 kW hybrid home** in the Philippines, with no reported fault [1]. The answer was "unlikely" on all 128 usable days, and "likely" when we flipped the sign ourselves. This export has no battery power, so it is a weaker test than usual.
 - **Ten simulated home situations:** five houses each, with an inverter that reacts to its sensor. It caught every reversed sensor and never blamed a healthy one. Run `python exam.py` to repeat it.
 - **Three simulated sites:** one year each, not included here. The reversed check gave the right answer on all three.
@@ -117,7 +129,8 @@ If the two disagree, the answer is "can't tell".
 - "Likely" means the reading is wrong, not that the sensor is backwards. The cause could also be a sensor on the wrong phase, an unmeasured power source, or wrong signs in the profile.
 - Wrong signs in a profile give confident wrong answers.
 - The dead reading check only reads one CSV layout so far.
-- No real brand has a confirmed profile yet.
+- Only one real export layout has a confirmed profile so far: the detailed Deye 50 kW three-phase export.
+- Load readings can't be trusted as proof. In the Deye exports we tested, load was calculated from the grid reading.
 - If a battery covers the house every night, the answer will often be "can't tell".
 - All thresholds are first guesses.
 
@@ -130,6 +143,8 @@ Logs from real sites are very welcome, especially where a technician confirmed t
 ## Data credit
 
 [1] J. B. Batacandolo, "One year of five-minute monitoring data from a residential solar PV-battery system, Capiz, Philippines", Mendeley Data, V1, 2026, doi: 10.17632/yv5gycj2dc.1. Licensed CC BY 4.0. The data is not included in this repository.
+
+[2] O. Z. Lin et al., "Field Telemetry Dataset for Data-Driven Resilience Assessment and Outage-Aware Energy Management of PV-Battery Systems under Contrasting Supply-Scarcity Regimes", Zenodo, 2026, doi: 10.5281/zenodo.24679133. Licensed CC BY 4.0. Not included in this repository.
 
 ## Licence
 

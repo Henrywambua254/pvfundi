@@ -11,6 +11,7 @@ MIN_RAMPS_PER_DAY = 5
 RAMP_AGREE = 0.8
 STUCK_TIME = pd.Timedelta("60min")
 MAX_GAP = pd.Timedelta("20min")   # 15-minute loggers can run late
+MAX_BAD_TIMES = 0.05
 UNITS = {"W": 1, "kW": 1000}
 PROFILE_KEYS = {"timestamp", "time_format", "unit", "separator", "decimal", "encoding",
                 "skip_rows", "sign_source", "generator", "phases", "notes"}
@@ -83,12 +84,13 @@ def load_site(path, profile):
     if missing:
         raise ValueError(f"Columns not found in the CSV: {missing}")
 
-    try:
-        times = pd.to_datetime(raw[profile["timestamp"]],
-                               format=profile.get("time_format", "ISO8601"))
-    except ValueError:
-        raise ValueError('Could not read the times. Set "time_format" in the profile, '
-                         'for example "%d/%m/%Y %H:%M".') from None
+    written = raw[profile["timestamp"]]
+    times = pd.to_datetime(written, format=profile.get("time_format", "ISO8601"),
+                           errors="coerce")
+    bad = times.isna() & written.notna()
+    if bad.mean() > MAX_BAD_TIMES:
+        raise ValueError(f'Could not read times like "{written[bad].iloc[0]}". Set '
+                         '"time_format" in the profile, for example "%d/%m/%Y %H:%M".')
 
     data = {"generator": add_columns(raw, generator) if generator else 0.0}
     for p, phase in phases.items():
@@ -114,6 +116,7 @@ def load_site(path, profile):
     df = df.resample("5min").mean()
     df = df[df["generator"].abs() < 50]      # skip generator periods and gaps
     df.attrs["stuck_hours"] = stuck_hours
+    df.attrs["bad_times"] = int(bad.sum())
     return df
 
 
@@ -238,6 +241,8 @@ def main():
     print("Is the grid reading reversed?")
     for p, (verdict, reason) in results.items():
         print(f"  {p}: {verdict} ({reason})")
+    if site.attrs["bad_times"]:
+        print(f"Warning: skipped {site.attrs['bad_times']} rows with unreadable times.")
     for p, hours in site.attrs["stuck_hours"].items():
         if hours >= 1:
             print(f"Warning: {p} was stuck on one value for {hours:.0f} hours. "
