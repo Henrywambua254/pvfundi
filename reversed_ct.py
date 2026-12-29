@@ -12,10 +12,15 @@ RAMP_AGREE = 0.8
 STUCK_TIME = pd.Timedelta("60min")
 MAX_GAP = pd.Timedelta("15min")
 UNITS = {"W": 1, "kW": 1000}
+PROFILE_KEYS = {"timestamp", "time_format", "unit", "separator", "decimal", "encoding",
+                "skip_rows", "sign_source", "generator", "phases", "notes"}
 
 
 def load_profile(path):
     profile = json.loads(Path(path).read_text(encoding="utf-8-sig"))
+    unknown = sorted(set(profile) - PROFILE_KEYS)
+    if unknown:
+        raise ValueError(f"The profile has unknown settings: {unknown}")
     missing = [k for k in ("timestamp", "phases", "sign_source") if not profile.get(k)]
     if missing:
         raise ValueError(f"The profile is missing: {missing}")
@@ -68,7 +73,10 @@ def load_site(path, profile):
         raise ValueError('"unit" must be "W" or "kW"')
 
     raw = pd.read_csv(path, sep=profile.get("separator", ","),
-                      decimal=profile.get("decimal", "."), skipinitialspace=True,
+                      decimal=profile.get("decimal", "."),
+                      encoding=profile.get("encoding", "utf-8"),
+                      skiprows=profile.get("skip_rows", 0),
+                      skipinitialspace=True,
                       usecols=lambda c: c.strip() in wanted)
     raw.columns = [c.strip() for c in raw.columns]
     missing = sorted(wanted - set(raw.columns))
@@ -89,6 +97,8 @@ def load_site(path, profile):
     df = pd.DataFrame(data, index=raw.index) * UNITS[unit]
     df.index = pd.DatetimeIndex(times)
     df = df[df.index.notna()].sort_index()
+    if len(df) < 2:
+        raise ValueError("The CSV has fewer than two readings.")
 
     gap = df.index.to_series().diff().median()
     if gap > MAX_GAP:
@@ -119,8 +129,9 @@ def check_energy(inv, grid, tolerance):
     days = rows.groupby(rows.index.normalize())
     daily, size = days.sum(), days.size()
     votes = daily["normal"] + daily["reversed"]
+    minutes = inv.index.to_series().diff().median() / pd.Timedelta("1min")
 
-    enough = votes * 5 >= MIN_VOTE_MINUTES
+    enough = votes * minutes >= MIN_VOTE_MINUTES
     broken = daily["mismatch"] > 0.1 * size
     share = daily["reversed"] / votes.where(votes > 0)
     clear = (share >= 0.9) | (share <= 0.1)
@@ -146,7 +157,10 @@ def check_energy(inv, grid, tolerance):
 
 
 def check_ramps(inv, grid, tolerance):
-    """When inverter output rises, grid import should fall by about as much."""
+    """When inverter output rises, grid import should fall by about as much.
+
+    Returns "normal", "reversed", "half" (changes are half the expected size) or None.
+    """
     previous = grid.shift()
     use = (
         (inv.index.to_series().diff() <= MAX_GAP)
@@ -160,8 +174,13 @@ def check_ramps(inv, grid, tolerance):
     daily = days.median()[days.size() >= MIN_RAMPS_PER_DAY]
     if len(daily) < MIN_DAYS:
         return None
-    for name, expected in (("normal", -1), ("reversed", 1)):
-        if ((daily - expected).abs() <= 0.4).mean() >= RAMP_AGREE:
+    matches = {
+        "normal": daily.between(-1.35, -0.65),
+        "reversed": daily.between(0.65, 1.35),
+        "half": daily.abs().between(0.35, 0.65, inclusive="neither"),
+    }
+    for name, match in matches.items():
+        if match.mean() >= RAMP_AGREE:
             return name
     return None
 
@@ -177,12 +196,24 @@ def check_phase(df, phase, rated_w, phase_count=3):
 
     energy, reason = check_energy(inv, grid, tolerance)
     ramps = check_ramps(inv, grid, tolerance)
+
+    if ramps == "half":
+        return "can't tell", ("grid changes are about half the expected size, so check for "
+                              "a sensor on the wrong phase or a wrong CT ratio")
     if energy is None:
         if ramps:
             reason += f"; ramps alone suggest {ramps}"
         return "can't tell", reason
     if ramps and ramps != energy:
         return "can't tell", f"{reason}, but ramps suggest {ramps}"
+
+    if energy == "reversed" and ramps is None:
+        # Hidden solar can look like a reversed sensor while the inverter is producing.
+        seen = (inv <= tolerance) & (inv + grid < -tolerance)
+        if seen[seen].index.normalize().nunique() < MIN_DAYS:
+            return "can't tell", ("looks reversed only while the inverter is producing, "
+                                  "so a hidden power source could explain it")
+
     reason += "; ramps agree" if ramps else "; no clear ramps to compare"
     return ("likely" if energy == "reversed" else "unlikely"), reason
 
@@ -203,6 +234,7 @@ def main():
 
     phases = profile["phases"]
     results = {p: check_phase(site, p, args.rated, len(phases)) for p in phases}
+    verdicts = {verdict for verdict, _ in results.values()}
     print("Is the grid reading reversed?")
     for p, (verdict, reason) in results.items():
         print(f"  {p}: {verdict} ({reason})")
@@ -211,10 +243,11 @@ def main():
             print(f"Warning: {p} was stuck on one value for {hours:.0f} hours. "
                   "Those readings were ignored.")
     print(f"Sign settings came from: {profile['sign_source']}")
-    if any(verdict == "likely" for verdict, _ in results.values()):
+    if "likely" in verdicts:
         print("Possible causes: a backwards sensor, a sensor on the wrong phase,")
         print("an unmeasured power source, or the wrong signs in the profile.")
-        print("To confirm: at night, with battery discharge disabled in the settings,")
+    if verdicts != {"unlikely"}:
+        print("To check on site: at night, with battery discharge disabled in the settings,")
         print("switch on a big load on that phase. Grid import should rise.")
 
 
