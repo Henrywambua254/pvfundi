@@ -27,6 +27,12 @@ Solar apps show graphs, but they rarely tell you when a reading is wrong. If the
 
 Each check answers **likely**, **unlikely** or **can't tell**, with a reason.
 
+The reversed check also points out:
+
+- readings frozen on one value for an hour or more
+- changes about half the expected size, which can mean a sensor on the wrong phase or a wrong CT ratio
+- the date a reading changed from reversed to normal, or the other way round
+
 ## Try it
 
 ```
@@ -73,11 +79,28 @@ python reversed_ct.py yourfile.csv --profile profiles/yourbrand.json --rated 500
 - Don't use a three-phase total as one phase. It can hide a reversed sensor.
 - You need at least three days of data, with readings no more than 15 minutes apart.
 
+Optional settings:
+
+| Setting | Use it when | Example |
+|---|---|---|
+| `time_format` | dates aren't written like `2025-01-31 14:00` | `"%d/%m/%Y %H:%M"` |
+| `unit` | power is in kilowatts | `"kW"` |
+| `separator` | columns aren't separated by commas | `";"` |
+| `decimal` | numbers look like `12,5` | `","` |
+| `skip_rows` | there are title rows above the column names | `1` |
+| `encoding` | the file won't open as normal text | `"latin-1"` |
+| `generator` | the site has a generator column | `["Gen Power"]` |
+
 ## How it works
 
 **Dead reading:** finds big load changes that the battery and solar can't explain. The grid must have supplied them, so its reading should have moved.
 
-**Reversed reading:** a house can't use negative power. For each phase, it works out the load with the grid reading as it is and with it flipped, then checks which one is possible.
+**Reversed reading** uses two checks:
+
+1. **Energy:** a house can't use negative power. For each phase, it works out the load with the grid reading as it is and with it flipped, then sees which one is possible.
+2. **Ramps:** when the inverter's output rises, grid import should fall by about the same amount. If the import reading rises instead, it's backwards.
+
+If the two disagree, the answer is "can't tell".
 
 ## Tested on
 
@@ -89,7 +112,7 @@ python reversed_ct.py yourfile.csv --profile profiles/yourbrand.json --rated 500
 ## Known limits
 
 - The simulated inverters don't react to a bad sensor. Real ones do.
-- "Likely" means the reading is wrong, not that the sensor is backwards. It could also be on the wrong phase, there could be an unmeasured power source, or the signs in the profile could be wrong.
+- "Likely" means the reading is wrong, not that the sensor is backwards. The cause could also be a sensor on the wrong phase, an unmeasured power source, or wrong signs in the profile.
 - Wrong signs in a profile give confident wrong answers.
 - The dead reading check only reads one CSV layout so far.
 - No real brand has a confirmed profile yet.
