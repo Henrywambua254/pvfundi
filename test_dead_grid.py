@@ -4,7 +4,7 @@ import pytest
 from dead_grid import check, pv_limit_w
 from loader import load_csv
 
-REAL_FILE = "deye_5k_sample.csv"
+REAL_FILE = Path(__file__).parent / "deye_5k_sample.csv"
 
 
 def make(source, dead=False, grid_v=230.0):
@@ -14,6 +14,8 @@ def make(source, dead=False, grid_v=230.0):
         load = 2500 if (n // 30) % 2 else 500
         if source == "pv":
             pv_ah += (load / 300) * 10 / 3600
+        else:
+            pv_ah += 0.5 * 10 / 3600      # a little sun, far too weak for the load
         rows.append({
             "seconds": n * 10,
             "load_w": load,

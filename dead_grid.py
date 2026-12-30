@@ -6,6 +6,7 @@ MIN_STEP_W = 500
 BATTERY_SHARE = 0.15
 PV_MAX_V = 500       # inverter's maximum PV voltage
 MIN_EVENTS = 2
+MAX_SPACING_S = 90
 
 
 def pv_limit_w(df, start, end):
@@ -55,14 +56,23 @@ def find_events(df):
 
 
 def check(df):
+    if df["seconds"].diff().median() > MAX_SPACING_S:
+        return "can't tell", "Readings are over 90 seconds apart, too slow for this check.", []
     events = find_events(df)
     if len(events) < MIN_EVENTS:
         return "can't tell", "Not enough load changes that only the grid could explain.", events
     grid_on = df.loc[df["grid_v"] >= GRID_ON_V, "grid_a"]
-    flat = grid_on.max() - grid_on.min() < 0.2
-    if flat and all(e["grid_change_a"] < 0.1 * e["expected_a"] for e in events):
+    # Ignore a few spikes, and allow the small wander of an unplugged clamp.
+    spread = grid_on.quantile(0.95) - grid_on.quantile(0.05)
+    typical = sorted(e["expected_a"] for e in events)[len(events) // 2]
+    flat = spread < max(0.2, 0.1 * typical)
+    silent = sum(e["grid_change_a"] < 0.1 * e["expected_a"] for e in events) / len(events)
+    working = sum(e["grid_change_a"] >= 0.5 * e["expected_a"] for e in events) / len(events)
+    if flat and silent >= 0.8:
+        if df["pv_ah"].nunique() == 1:
+            return "can't tell", "The PV counter never moves, so solar can't be ruled out.", events
         return "likely", "The grid appears to supply the house, but its reading never moves.", events
-    if all(e["grid_change_a"] >= 0.5 * e["expected_a"] for e in events):
+    if working >= 0.6:
         return "unlikely", "The grid reading responds when the load changes.", events
     return "can't tell", "The grid reading responds only some of the time.", events
 
@@ -70,7 +80,11 @@ def check(df):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("Usage: python dead_grid.py yourfile.csv")
-    verdict, reason, events = check(load_csv(sys.argv[1]))
+    try:
+        log = load_csv(sys.argv[1])
+    except (OSError, ValueError) as error:
+        sys.exit(f"Error: {error}")
+    verdict, reason, events = check(log)
     print(f"Dead grid reading: {verdict}\n{reason}")
     for e in events:
         print(f"  Seq {e['seq']}: load {e['load_change_w']:+.0f} W, "

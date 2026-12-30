@@ -1,6 +1,7 @@
 {
   "timestamp": "timestamp",
   "unit": "W",
+  "battery_missing": true,
   "sign_source": "dataset README, import is positive",
   "notes": "This export has no battery power, so the result is weaker than usual.",
   "phases": {

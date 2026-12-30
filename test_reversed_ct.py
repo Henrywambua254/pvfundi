@@ -227,7 +227,7 @@ def test_profile_typo_is_caught(tmp_path):
 
 
 def test_included_profiles_load():
-    files = list(Path("profiles").glob("*.json"))
+    files = list((Path(__file__).parent / "profiles").glob("*.json"))
     assert files
     for file in files:
         load_profile(file)

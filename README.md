@@ -91,6 +91,9 @@ Optional settings:
 | `skip_rows` | there are title rows above the column names | `1` |
 | `encoding` | the file won't open as normal text | `"latin-1"` |
 | `generator` | the site has a generator column | `["Gen Power"]` |
+| `thousands` | numbers look like `1,234` | `","` |
+| `blank_means_zero` | a column is left blank when it is really zero | `["PV2"]` |
+| `battery_missing` | the site has a battery but the export leaves it out | `true` |
 
 ## Compare a clamp with the inverter
 
@@ -117,8 +120,8 @@ If the two disagree, the answer is "can't tell".
 
 - **One real log:** 41 minutes from a Deye 5 kW hybrid inverter, shared with permission. The grid current reads zero throughout. The cause isn't confirmed: it could be the sensor or the wrong register.
 - **Two real 50 kW Deye sites**, six months each [2]. At one site, the external clamps matched the inverter's own sensors within about 1%, and both checks correctly found nothing wrong. When we flipped the sign ourselves, both checks caught it. At the other site, the external clamps read 5% or less of the real value, so they are dead or were never fitted.
-- **One real year from a 5 kW hybrid home** in the Philippines, with no reported fault [1]. The answer was "unlikely" on all 128 usable days, and "likely" when we flipped the sign ourselves. This export has no battery power, so it is a weaker test than usual.
-- **Ten simulated home situations:** five houses each, with an inverter that reacts to its sensor. It caught every reversed sensor and never blamed a healthy one. Run `python exam.py` to repeat it.
+- **One real year from a 5 kW hybrid home** in the Philippines, with no reported fault [1]. The answer was "unlikely" on all 128 usable days. When we flip the sign ourselves it says "can't tell", because this export has no battery power, and a battery selling power would look the same.
+- **Fourteen simulated home situations:** five houses each. In the homes with a battery, the inverter reacts to its sensor. It caught every reversed sensor and never blamed a healthy one. Run `python exam.py` to repeat it.
 - **Three simulated sites:** one year each, not included here. The reversed check gave the right answer on all three.
 
 **The reversed check has not been tested on a real site with a confirmed reversed sensor yet.**

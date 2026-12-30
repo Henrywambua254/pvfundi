@@ -19,8 +19,15 @@ def load_csv(path):
     missing = [c for c in COLUMNS if c not in raw.columns]
     if missing:
         raise ValueError(f"Missing columns: {missing}")
-    df = raw[list(COLUMNS)].rename(columns=COLUMNS)
-    df = df.apply(pd.to_numeric, errors="coerce").dropna()
+    raw = raw[list(COLUMNS)]
+    df = raw.apply(pd.to_numeric, errors="coerce")
+    for name in COLUMNS:
+        if df[name].notna().sum() < 0.8 * raw[name].notna().sum():
+            raise ValueError(f'Many values in "{name}" are not numbers. '
+                             "Decimal commas like 12,5 are not supported here yet.")
+    df = df.rename(columns=COLUMNS).dropna()
+    if len(df) < 2:
+        raise ValueError("The log has fewer than two complete rows.")
     if not df["seconds"].is_monotonic_increasing:
         raise ValueError("Seq goes backwards: the logger restarted. Split the file first.")
     df = df.drop_duplicates("seconds").reset_index(drop=True)
@@ -31,6 +38,9 @@ def load_csv(path):
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit("Usage: python loader.py yourfile.csv")
-    data = load_csv(sys.argv[1])
+    try:
+        data = load_csv(sys.argv[1])
+    except (OSError, ValueError) as error:
+        sys.exit(f"Error: {error}")
     minutes = (data["seconds"].iloc[-1] - data["seconds"].iloc[0]) / 60
     print(f"{len(data)} rows, {minutes:.1f} minutes")
