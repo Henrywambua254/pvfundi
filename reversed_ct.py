@@ -11,6 +11,9 @@ MAX_UNCLEAR = 0.2
 DAYS_AGREE = 0.95
 MIN_RAMPS_PER_DAY = 5
 RAMP_AGREE = 0.8
+RAMPS_DECIDE_AGREE = 0.9             # ramps settle it alone only if this many days agree
+RAMPS_CLEAR_DAYS = 5
+RAMPS_ACCUSE_DAYS = 10               # accusing needs more proof than clearing
 STUCK_SHORT = pd.Timedelta("1h")     # stuck if the other reading moved meanwhile
 STUCK_LONG = pd.Timedelta("24h")     # stuck whatever the other reading did
 MOVED_W = 500
@@ -220,7 +223,8 @@ def check_energy(inv, grid, tolerance):
         return None, (f"{skipped} days point both ways, which can mean a hidden power source "
                       "or a sensor that was changed partway")
     if len(labels) < MIN_DAYS:
-        return None, f"only {len(labels)} usable days"
+        return None, (f"only {len(labels)} usable days, and a usable day needs "
+                      "enough grid buying")
 
     changed = labels[labels != labels.shift()].index[1:]
     if len(changed) == 1:
@@ -242,11 +246,8 @@ def check_energy(inv, grid, tolerance):
     return top, reason
 
 
-def check_ramps(inv, grid, tolerance):
-    """When inverter output rises, grid import should fall by about as much.
-
-    Returns "normal", "reversed", "half" (changes are half the expected size) or None.
-    """
+def daily_ramps(inv, grid, tolerance):
+    """For each day, how far the grid reading moves when the inverter output jumps."""
     previous = grid.shift()
     limit = pd.concat([tolerance, tolerance.shift()], axis=1).max(axis=1)
     use = (
@@ -258,7 +259,15 @@ def check_ramps(inv, grid, tolerance):
     )
     ratio = (grid.diff() / inv.diff())[use]
     days = ratio.groupby(ratio.index.normalize())
-    daily = days.median()[days.size() >= MIN_RAMPS_PER_DAY]
+    return days.median()[days.size() >= MIN_RAMPS_PER_DAY]
+
+
+def check_ramps(inv, grid, tolerance):
+    """When inverter output rises, grid import should fall by about as much.
+
+    Returns "normal", "reversed", "half" (changes are half the expected size) or None.
+    """
+    daily = daily_ramps(inv, grid, tolerance)
     if len(daily) < MIN_DAYS:
         return None
     matches = {
@@ -269,6 +278,27 @@ def check_ramps(inv, grid, tolerance):
     for name, match in matches.items():
         if match.mean() >= RAMP_AGREE:
             return name
+    return None
+
+
+def ramps_alone(inv, grid, tolerance):
+    """Settle a site that rarely buys, using solar jumps. Returns None if unsure."""
+    daily = daily_ramps(inv, grid, tolerance)
+    normal = daily.between(-1.35, -0.65)
+    flipped = daily.between(0.65, 1.35)
+    votes_normal = int(((inv + grid >= -tolerance) & (inv - grid < -tolerance)).sum())
+    votes_flipped = int(((inv + grid < -tolerance) & (inv - grid >= -tolerance)).sum())
+
+    if (len(daily) >= RAMPS_CLEAR_DAYS and normal.mean() >= RAMPS_DECIDE_AGREE
+            and votes_flipped <= votes_normal):
+        return "unlikely", (f"too little buying to test, but on {int(normal.sum())} of "
+                            f"{len(daily)} days the grid reading fell when the inverter "
+                            "rose, as it should")
+    if (len(daily) >= RAMPS_ACCUSE_DAYS and flipped.mean() >= RAMPS_DECIDE_AGREE
+            and votes_normal <= votes_flipped):
+        return "likely", (f"too little buying to test, but on {int(flipped.sum())} of "
+                          f"{len(daily)} days the grid reading rose with the inverter "
+                          "instead of falling")
     return None
 
 
@@ -290,6 +320,9 @@ def check_phase(df, phase, rated_w, phase_count=3):
         return "can't tell", ("grid changes are about half the expected size, so check for "
                               "a sensor on the wrong phase or a wrong CT ratio")
     if energy is None:
+        alone = ramps_alone(inv, grid, tolerance) if reason.startswith("only ") else None
+        if alone and (alone[0] == "unlikely" or not df.attrs.get("battery_missing")):
+            return alone
         if (grid.abs() <= tolerance).mean() >= 0.98:
             reason = ("the grid reading barely moves, so the clamp may be dead or not fitted, "
                       "or the battery may be covering everything")

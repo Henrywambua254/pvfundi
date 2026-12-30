@@ -78,7 +78,7 @@ python reversed_ct.py yourfile.csv --profile profiles/yourbrand.json --rated 500
 - After that, grid **import** and battery **discharge** must both be positive.
 - `sign_source` says how you know the signs are right. Never work them out from a site you suspect is faulty.
 - Don't use a three-phase total as one phase. It can hide a reversed sensor.
-- You need at least three days of data, with readings no more than 15 minutes apart. Two weeks or more is better, because days when the battery covers the house may not count.
+- You need at least three days of data, with readings no more than 15 minutes apart. A month or more is better, because days when the battery covers the house may not count, and sites that rarely buy power need at least ten usable days before the answer can be "likely".
 
 Optional settings:
 
@@ -116,11 +116,14 @@ The profile needs an extra `inside` column for each phase. "Dead" can also mean 
 
 If the two disagree, the answer is "can't tell".
 
+Some sites sell power but almost never buy it, so the energy check has nothing to test. There, the ramp check can decide alone if at least 90% of usable days agree. It needs 5 days to say "unlikely" and 10 to say "likely".
+
 ## Tested on
 
 - **One real log:** 41 minutes from a Deye 5 kW hybrid inverter, shared with permission. The grid current reads zero throughout. The cause isn't confirmed: it could be the sensor or the wrong register.
 - **Two real 50 kW Deye sites**, six months each [2]. At one site, the external clamps matched the inverter's own sensors within about 1%, and both checks correctly found nothing wrong. When we flipped the sign ourselves, both checks caught it. At the other site, the external clamps read 5% or less of the real value, so they are dead or were never fitted.
 - **One real year from a 5 kW hybrid home** in the Philippines, with no reported fault [1]. The answer was "unlikely" on all 128 usable days. When we flip the sign ourselves it says "can't tell", because this export has no battery power, and a battery selling power would look the same.
+- **One real home in Spain** with solar, a battery and hydrogen storage, 20 days [3]. It bought more than 100 W only 0.1% of the time, so the ramp check decided: "unlikely", on all 9 usable days. When we flip the sign ourselves it says "can't tell", because that needs 10 days. The inverter size wasn't published, so we assumed 5 kW. The export figure may be calculated rather than measured, which makes this weaker evidence.
 - **Fourteen simulated home situations:** five houses each. In the homes with a battery, the inverter reacts to its sensor. It caught every reversed sensor and never blamed a healthy one. Run `python exam.py` to repeat it.
 - **Three simulated sites:** one year each, not included here. The reversed check gave the right answer on all three.
 
@@ -134,7 +137,8 @@ If the two disagree, the answer is "can't tell".
 - The dead reading check only reads one CSV layout so far.
 - Only one real export layout has a confirmed profile so far: the detailed Deye 50 kW three-phase export.
 - Load readings can't be trusted as proof. In the Deye exports we tested, load was calculated from the grid reading.
-- If a battery covers the house every night, the answer will often be "can't tell".
+- If a site neither buys nor sells much power, the answer will be "can't tell".
+- When the ramp check decides alone, "likely" has only been proven on simulated data.
 - All thresholds are first guesses.
 
 Have a qualified electrician check the site before anyone touches the wiring.
@@ -148,6 +152,8 @@ Logs from real sites are very welcome, especially where a technician confirmed t
 [1] J. B. Batacandolo, "One year of five-minute monitoring data from a residential solar PV-battery system, Capiz, Philippines", Mendeley Data, V1, 2026, doi: 10.17632/yv5gycj2dc.1. Licensed CC BY 4.0. The data is not included in this repository.
 
 [2] O. Z. Lin et al., "Field Telemetry Dataset for Data-Driven Resilience Assessment and Outage-Aware Energy Management of PV-Battery Systems under Contrasting Supply-Scarcity Regimes", Zenodo, 2026, doi: 10.5281/zenodo.24679133. Licensed CC BY 4.0. Not included in this repository.
+
+[3] L. Rodriguez De Lope et al., "Mesurements from a residential hydrogen-based energy system reported between March and April 2024", Universidad de Cantabria, Zenodo, 2025, doi: 10.5281/zenodo.15166733. Licensed CC BY 4.0. Not included in this repository.
 
 ## Licence
 
