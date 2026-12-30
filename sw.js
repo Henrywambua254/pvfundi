@@ -1,6 +1,6 @@
-const CACHE = "pvfundi-3";
+const CACHE = "pvfundi-4";
 self.addEventListener("install", e => {
-  e.waitUntil(caches.open(CACHE).then(c => c.addAll(["./", "manifest.json", "icon.svg", "icon-192.png"])));
+  e.waitUntil(caches.open(CACHE).then(c => c.addAll(["./", "manifest.json", "icon.svg", "icon-192.png", "file-worker.js"])));
   self.skipWaiting();
 });
 self.addEventListener("activate", e => {

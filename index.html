@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#12284b">
 <meta name="author" content="Henry Wambua">
-<meta name="description" content="Check a solar grid clamp with one appliance and two readings.">
+<meta name="description" content="Check if a solar grid clamp is reversed, dead or working. For factories and homes.">
 <title>PVFundi clamp test</title>
 <link rel="manifest" href="manifest.json">
 <link rel="icon" href="icon.svg">
@@ -94,6 +94,11 @@ table { width:100%; margin:.3rem 0 .4rem; border-collapse:collapse; font-size:1r
 th, td { padding:.5rem .4rem .5rem 0; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
 td.good { color:var(--good); } td.bad { color:var(--bad); } td.unsure { color:var(--sun); }
 td.good, td.bad, td.unsure { font-weight:700; }
+.choose { position:relative; }
+.choose input { position:absolute; inset:0; width:100%; height:100%; opacity:0; cursor:pointer; }
+.choose:focus-within { outline:3px solid var(--sun); outline-offset:3px; }
+ol { margin:0; padding-left:1.3rem; }
+li { margin:.3rem 0; }
 footer { margin-top:1.5rem; padding-top:.6rem; border-top:1px solid var(--line); color:var(--soft); font-size:1rem; }
 footer p { margin:.3rem 0 0; }
 footer b { color:var(--text); }
@@ -146,6 +151,7 @@ const READY = {
     ["No battery or generator is supplying", "Stop battery discharge. Write down the old setting"],
     ["The machine is safe to start", "The operator agrees and nobody is working on it"]] };
 const QUESTIONS = [
+  ["How do I get the Deye file?", "On the Solarman website, open Export, then Device Data. Choose your inverter and Detailed Data, pick the dates, and export. Menu names can differ on Deye Cloud."],
   ["The factory cannot stop working", "It does not have to. Use a break or shift change, and one large machine you can start alone. Other machines may keep running if their load is steady."],
   ["My screen only shows one total", "A total can hide one reversed clamp. Look for L1, L2 and L3 on the inverter, the energy meter or the app."],
   ["Which number do I type?", "The grid power, not load or solar. If it keeps jumping, wait, then use a middle value."],
@@ -154,7 +160,7 @@ const QUESTIONS = [
   ["The reading is slow to change", "Some apps update only every 5 minutes or so. The inverter's own screen is usually faster."],
   ["Where is the clamp?", "It is a small ring around the main grid cable, often near the meter or main breaker. You do not need to touch it for this test."],
   ["Is this safe?", "The test only uses a load, the PV switch and the inverter settings. In a factory, only the operator should start a machine. Do not open the meter box or move a clamp unless you are qualified."],
-  ["Where do my readings go?", "They stay on this phone unless you share them."]];
+  ["Where do my readings go?", "Your readings and files stay on this device unless you share them."]];
 const LOGO = `<div class="brand"><svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" aria-hidden="true">
 <rect width="48" height="48" rx="11" fill="#ffd23f"/><circle cx="24" cy="20" r="10" stroke="#12284b" stroke-width="6"/>
 <path d="M14 20v19" stroke="#12284b" stroke-width="6"/>
@@ -175,7 +181,7 @@ function restore() {
   } catch (e) {}
   return fresh();
 }
-let s = restore(), help = false, guard = false, lock = null;
+let s = restore(), help = false, file = null, worker = null, guard = false, lock = null;
 function save() { try { localStorage.setItem(KEY, JSON.stringify({ ...s, at:Date.now() })); } catch (e) {} }
 
 const factory = () => s.site === "factory";
@@ -324,10 +330,80 @@ function helpView() {
     <div class="bottom"><button class="go" data-do="help">Close help</button></div>`;
 }
 
+const KINDS = { working:"Looks right", reversed:"Looks reversed", dead:"Dead or not fitted", "wrong size":"Wrong size", frozen:"Frozen", "can't tell":"Can't tell" };
+const WHY = { import:"The site did not buy enough power from the grid. Try more days, including nights.",
+  mixed:"The clamp and the inverter's own sensor do not agree in a steady way.",
+  same:"This file has no separate inverter sensor to compare with. Use the on-site test." };
+const lookOf = v => v === "working" ? "good" : v === "can't tell" ? "unsure" : "bad";
+function fileDecide() {
+  const all = file.done.phases, bad = all.filter(p => lookOf(p.verdict) === "bad"), kinds = [...new Set(bad.map(p => p.verdict))];
+  const who = list(bad.map(p => p.name)), many = bad.length > 1;
+  if (!bad.length) {
+    const lost = all.filter(p => p.verdict !== "working");
+    if (!lost.length) return { look:"good", way:1, title:all.length === 3 ? "All three clamps look right" : list(all.map(p => p.name)) + (all.length > 1 ? " look right" : " looks right"),
+      why:"Each clamp agrees with the inverter's own sensor.", next:"" };
+    return { look:"unsure", way:0, title:"Can't tell yet", why:[...new Set(lost.map(p => WHY[p.why]))].join(" "), next:"" };
+  }
+  if (kinds.length > 1) return { look:"bad", way:0, title:"Check " + who.replace("All", "all"), why:"These clamps do not agree with the inverter's own sensor.",
+    next:"If you are qualified, check each clamp's direction, phase and connection." };
+  const verb = many ? " look " : " looks ";
+  return {
+    reversed:{ look:"bad", way:-1, title:who + verb + "reversed", why:"The clamp reads selling while the inverter's own sensor reads buying.",
+      next:"If you are qualified, check the arrow on the clamp and which phase it is on, following the manual. Then check a new file after the fix." },
+    dead:{ look:"unsure", way:0, title:who + verb + "dead or not fitted", why:"The clamp reads almost nothing while the site is buying power.",
+      next:"Some sites never had clamps fitted. If this one should have them, check the wires and connections." },
+    "wrong size":{ look:"bad", way:0, title:who + (many ? " read" : " reads") + " the wrong size", why:"The clamp reads much less than the inverter's own sensor.",
+      next:"Check the CT ratio setting and which phase the clamp is on." },
+    frozen:{ look:"bad", way:0, title:who + (many ? " are" : " is") + " frozen", why:"The clamp stayed on one value for hours.", next:"Check the connection and the inverter's data." }
+  }[kinds[0]];
+}
+function fileView() {
+  const choose = (c, t) => `<label class="${c} choose">${t}<input type="file" multiple accept=".xlsx,.xls,.csv,text/csv,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"></label>`;
+  if (file.busy) return title("Checking the file") + `<p class="soft" id="progress">Opening it</p><div class="bottom"><button class="plain" data-do="back">Cancel</button></div>`;
+  if (file.error) return title(file.columns ? "This file is new to us" : "Can't read this file") + `<p>${file.error}</p>` +
+    (file.columns ? `<p class="soft">Copy its column names and send them to us, so we can support it. They do not include your readings.</p>
+      <button class="plain" data-do="copy">Copy column names</button>
+      <div class="links"><a href="${REPO_URL}/issues" target="_blank" rel="noopener">Send them on GitHub</a></div>` : "") +
+    `<div class="bottom">${choose("go", "Choose another file")}</div>`;
+  if (!file.done) return title("Check a Deye file") + `<p class="soft">Compare every clamp with the inverter's own sensor. No need to stop production.</p>
+    <h2>Get the file</h2><ol class="soft"><li>Open Solarman on the web and choose Export</li><li>Choose Device Data, then your inverter</li>
+    <li>Choose Detailed Data and at least 2 weeks</li></ol><p class="soft" style="margin-top:.8rem">Excel or CSV. The file stays on this device.</p>
+    <div class="bottom">${choose("go", "Choose file")}</div>`;
+  const d = fileDecide(), r = file.done;
+  const text = ["PVFundi Deye file check, " + new Date().toLocaleDateString([], { dateStyle:"medium" }), d.title,
+    ...r.phases.map(p => p.name + ": " + KINDS[p.verdict].toLowerCase() + (p.percent === undefined ? "" : ", clamp reads " + p.percent + "% of the inverter's sensor")),
+    r.days + " days of data", "Check yours: " + APP_URL].join("\n");
+  return `<div class="${d.look}">${title(d.title)}</div><p>${d.why} ${d.next}</p>
+    <table><thead><tr><th>Phase</th><th>Clamp</th><th>Reads</th></tr></thead><tbody>${r.phases.map(p =>
+      `<tr><th>${p.name}</th><td class="${p.verdict === "dead" ? "unsure" : lookOf(p.verdict)}">${KINDS[p.verdict]}</td><td>${p.percent === undefined ? "--" : p.percent + "%"}</td></tr>`).join("")}</tbody></table>
+    <p class="soft">"Reads" is compared with the inverter's own sensor, so about 100% is good. ${r.days} ${r.days === 1 ? "day" : "days"} checked${r.skipped ? ", " + r.skipped.toLocaleString("en") + " rows skipped for unclear dates" : ""}.</p>
+    <div class="bottom"><a class="go" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(text)}">Share on WhatsApp</a>
+    ${choose("plain", "Check another file")}</div>${footer('<button data-do="back">Start page</button>')}`;
+}
+function closeFile() { if (worker) worker.terminate(); worker = null; file = null; }
+function startFile(files) {
+  closeFile();
+  file = { busy:true };
+  draw(true);
+  const finish = next => { if (worker) worker.terminate(); worker = null; file = next; draw(true); };
+  worker = new Worker("file-worker.js");
+  worker.onerror = () => finish({ error:"Something went wrong. Reload the page and try again." });
+  worker.onmessage = e => {
+    const m = e.data;
+    if (m.type === "progress") {
+      const p = document.getElementById("progress"), bar = app.querySelector(".track i");
+      if (p) p.textContent = m.text;
+      if (bar) bar.style.width = m.part + "%";
+    } else finish(m.type === "done" ? { done:m.result } : { error:m.text, columns:m.columns });
+  };
+  worker.postMessage(files);
+}
+
 const views = [
-  () => title("Is the grid clamp the right way round?") + `<p class="soft">Start one big load, type the readings, get the answer.</p>
+  () => title("Is the grid clamp the right way round?") + `<p class="soft">Start one big load and type the readings, or check a Deye data file.</p>
     <div class="bottom"><button class="go" data-do="start" data-arg="factory">Factory or large site</button>
-    <button class="plain" data-do="start" data-arg="home">Home or small shop</button></div>` + footer(""),
+    <button class="plain" data-do="start" data-arg="home">Home or small shop</button>
+    <button class="plain" data-do="file">Check a Deye file</button></div>` + footer(""),
   () => title("Before you test") + READY[s.site].map((r, i) => `<button class="pick row" data-do="ready" data-arg="${i}" aria-pressed="${s.ready[i]}">
     <svg class="box" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12l5 5 9-10" stroke="#12284b" stroke-width="3.5"/></svg>
     <span><b>${r[0]}</b><small>${r[1]}</small></span></button>`).join("") + nextButton("Next", s.ready.every(Boolean) ? "" : "Tick all three"),
@@ -347,15 +423,15 @@ const views = [
   resultView];
 
 function draw(moved) {
-  const d = s.step === 6 ? decide() : null;
+  const d = file ? (file.done ? fileDecide() : null) : s.step === 6 ? decide() : null;
   if (moved) s.row = 0;
   const way = d ? d.way : s.step === 3 || s.step === 5 ? reading().way || 1 : 1;
-  const top = !help && s.step > 0 && s.step < 6 ? `<div class="top"><button class="icon" data-do="back" aria-label="Back">
+  const top = !help && (file ? !file.done : s.step > 0 && s.step < 6) ? `<div class="top"><button class="icon" data-do="back" aria-label="Back">
     <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
     <div class="track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="5" aria-valuenow="${s.step}"><i style="width:${s.step * 20}%"></i></div>
     <button class="icon ask" data-do="help" aria-label="Help">?</button></div>` : "";
-  app.dataset.step = help ? "help" : s.step;
-  app.innerHTML = `<div class="pic">${LOGO}${picture(way, d && d.look)}</div><main class="side">${top}${help ? helpView() : views[s.step]()}</main>`;
+  app.dataset.step = help ? "help" : file ? (file.done ? 6 : "file") : s.step;
+  app.innerHTML = `<div class="pic">${LOGO}${picture(way, d && d.look)}</div><main class="side">${top}${help ? helpView() : file ? fileView() : views[s.step]()}</main>`;
   tick();
   save();
   awake();
@@ -380,11 +456,18 @@ const clear = () => { const u = s.off[0].unit; s.off = blank(u); s.on = blank(u)
 const uncount = () => { if (decide().look === "bad") s.bad--; };
 function stepBack() {
   if (help) help = false;
+  else if (file) closeFile();
   else if (s.step > 0) { if (s.step === 6) uncount(); s.step--; }
   draw(true);
 }
 const actions = {
   help() { help = !help; draw(true); },
+  file() { file = {}; draw(true); },
+  async copy() {
+    const b = app.querySelector('[data-do="copy"]');
+    try { await navigator.clipboard.writeText(file.columns.join("\n")); b.textContent = "Copied"; }
+    catch (e) { b.textContent = "Copying is blocked in this browser"; }
+  },
   back: stepBack,
   start(v) { s = fresh(); s.site = v; if (v === "factory") { s.off = blank("kW"); s.on = blank("kW"); } s.step = 1; draw(true); },
   next() {
@@ -420,7 +503,7 @@ const actions = {
     draw();
   }
 };
-function guardBack() { if (!guard && (s.step > 0 || help)) { history.pushState(null, ""); guard = true; } }
+function guardBack() { if (!guard && (s.step > 0 || help || file)) { history.pushState(null, ""); guard = true; } }
 window.addEventListener("popstate", () => { guard = false; stepBack(); guardBack(); });
 app.addEventListener("click", e => {
   const b = e.target.closest("[data-do]");
@@ -448,6 +531,9 @@ document.addEventListener("keydown", e => {
   if (help || !factory() || (s.step !== 3 && s.step !== 5) || e.ctrlKey || e.metaKey) return;
   if (/^[0-9.]$/.test(e.key)) actions.key(e.key);
   else if (e.key === "Backspace") actions.key("del");
+});
+app.addEventListener("change", e => {
+  if (e.target.type === "file" && e.target.files.length) startFile([...e.target.files]);
 });
 setInterval(tick, 1000);
 draw();
