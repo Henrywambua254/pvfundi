@@ -1,0 +1,457 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#12284b">
+<meta name="author" content="Henry Wambua">
+<meta name="description" content="Check a solar grid clamp with one appliance and two readings.">
+<title>PVFundi clamp test</title>
+<link rel="manifest" href="manifest.json">
+<link rel="icon" href="icon.svg">
+<link rel="apple-touch-icon" href="icon-180.png">
+<style>
+:root { --night:#12284b; --panel:#1d3a69; --line:#6d89b5; --text:#fff; --soft:#c9d5e9;
+  --live:#e08a4f; --sun:#ffd23f; --good:#63e6a0; --bad:#ff9384; color-scheme:dark; }
+* { box-sizing:border-box; }
+body { margin:0; background:var(--night); color:var(--text);
+  font:1.125rem/1.45 system-ui,-apple-system,Roboto,sans-serif; -webkit-tap-highlight-color:transparent; }
+button { font:inherit; color:inherit; cursor:pointer; touch-action:manipulation; }
+:focus-visible { outline:3px solid var(--sun); outline-offset:3px; }
+h1:focus { outline:none; }
+#app { min-height:100vh; min-height:100dvh; max-width:30rem; margin:auto; display:flex; flex-direction:column;
+  padding:max(1rem,env(safe-area-inset-top)) 1.25rem max(1.25rem,env(safe-area-inset-bottom)); }
+.side { flex:1; display:flex; flex-direction:column; }
+.pic { display:none; }
+[data-step="0"] .pic, [data-step="4"] .pic, [data-step="6"] .pic { display:block; }
+.scene { display:block; width:100%; height:auto; margin:0 auto 1rem; }
+.phases { display:grid; grid-template-columns:repeat(3,1fr); gap:.6rem; margin-top:.5rem; color:var(--soft); font-size:1rem; line-height:1.25; }
+.phases div { padding-top:.45rem; border-top:4px solid var(--line); }
+.phases b { display:block; color:var(--text); font-size:1.125rem; }
+.phases .good { border-color:var(--good); color:var(--good); }
+.phases .bad { border-color:var(--bad); color:var(--bad); }
+.phases .unsure { border-color:var(--sun); color:var(--sun); }
+@media (max-width:859px) { [data-step="6"] .scene { max-width:17rem; } }
+.brand { display:flex; align-items:center; gap:.75rem; margin-bottom:.6rem; font-size:1.5rem; font-weight:800;
+  letter-spacing:-.02em; line-height:1.15; }
+.brand svg { width:48px; height:48px; flex:none; }
+.brand small { display:block; font-size:.95rem; font-weight:400; letter-spacing:0; color:var(--soft); }
+.top { display:flex; align-items:center; gap:.9rem; margin-bottom:1rem; }
+.icon { display:grid; place-items:center; width:46px; height:46px; padding:0; border:0; border-radius:50%; background:none; }
+.icon.ask { border:2px solid var(--line); font-weight:700; }
+.track { flex:1; height:8px; border-radius:4px; background:var(--panel); overflow:hidden; }
+.track i { display:block; height:100%; background:var(--live); }
+h1 { margin:0 0 .5rem; font-size:clamp(1.7rem,7.6vw,2.3rem); line-height:1.12; letter-spacing:-.02em; text-wrap:balance; }
+h2 { margin:1.2rem 0 .5rem; font-size:1.05rem; }
+p { margin:0 0 .8rem; }
+.soft { color:var(--soft); }
+.bottom { margin-top:auto; padding-top:1rem; }
+.go, .plain { display:block; width:100%; min-height:60px; padding:.85rem 1rem; border-radius:14px;
+  font-size:1.2rem; font-weight:700; line-height:1.3; text-align:center; text-decoration:none; }
+.go { border:0; background:var(--sun); color:var(--night); }
+.go:disabled { background:var(--panel); color:var(--soft); cursor:default; }
+.plain { margin-top:.7rem; border:2px solid var(--line); background:none; color:var(--text); }
+.pick { border:2px solid var(--line); border-radius:14px; background:none; text-align:left; }
+.pick[aria-pressed="true"] { border-color:var(--sun); background:var(--panel); }
+.pick b, .pick small { display:block; }
+.pick small { color:var(--soft); font-size:1rem; }
+.row { display:grid; grid-template-columns:2rem 1fr; gap:.9rem; align-items:center; width:100%; margin-bottom:.7rem; padding:.85rem 1rem; }
+.box { width:2rem; height:2rem; border:2px solid var(--line); border-radius:8px; }
+.box path { opacity:0; }
+[aria-pressed="true"] .box { border-color:var(--sun); background:var(--sun); }
+[aria-pressed="true"] .box path { opacity:1; }
+.two { display:grid; grid-template-columns:1fr 1fr; gap:.7rem; }
+.two .pick { min-height:60px; padding:.6rem .9rem; }
+.stepper { display:grid; grid-template-columns:60px 1fr 60px; align-items:center; margin:1rem 0 .3rem; text-align:center; }
+.stepper b { font-size:1.7rem; }
+.stepper button { height:56px; border:2px solid var(--line); border-radius:14px; background:none; font-size:1.7rem; }
+.seg { display:flex; }
+.seg button { flex:1; min-width:52px; height:50px; padding:0 .5rem; border:2px solid var(--line); background:none; }
+.seg button + button { margin-left:-2px; }
+.seg button:first-child { border-radius:12px 0 0 12px; }
+.seg button:last-child { border-radius:0 12px 12px 0; }
+.seg [aria-pressed="true"] { background:var(--text); border-color:var(--text); color:var(--night); font-weight:700; }
+.seg + .seg { margin-top:.6rem; }
+.reading { display:flex; align-items:center; gap:.7rem; margin-bottom:.7rem; border-bottom:3px solid var(--live); }
+.reading input { flex:1; min-width:0; padding:.1rem 0; border:0; background:none; color:inherit; font:700 2.9rem/1.3 system-ui,sans-serif; }
+.reading input::placeholder { color:var(--line); opacity:1; }
+.reading input:focus { outline:none; }
+.keys { display:grid; grid-template-columns:repeat(3,1fr); gap:.45rem; margin-bottom:.8rem; }
+.keys button { height:52px; border:0; border-radius:12px; background:var(--panel); font-size:1.5rem; }
+.keys button:active { background:var(--line); }
+[data-step="3"] .bottom, [data-step="5"] .bottom { position:sticky; bottom:0; padding-bottom:.6rem; background:var(--night); }
+.good h1 { color:var(--good); } .bad h1 { color:var(--bad); } .unsure h1 { color:var(--sun); }
+dl { margin:.3rem 0 .4rem; }
+dl div { display:flex; justify-content:space-between; gap:1rem; padding:.5rem 0; border-bottom:1px solid var(--line); }
+dd { margin:0; font-weight:700; }
+.note { margin-top:1.3rem; padding-left:.9rem; border-left:4px solid var(--live); }
+.phase { display:grid; grid-template-columns:2.4rem 1fr auto; align-items:center; width:100%; min-height:46px; margin-bottom:.4rem;
+  padding:.3rem .8rem; border:2px solid var(--line); border-radius:12px; background:none; text-align:left; }
+.phase[aria-pressed="true"] { border-color:var(--sun); background:var(--panel); }
+.phase strong { font-size:1.3rem; }
+.lead { display:flex; align-items:center; justify-content:space-between; gap:.8rem; margin-bottom:.6rem; color:var(--soft); }
+table { width:100%; margin:.3rem 0 .4rem; border-collapse:collapse; font-size:1rem; line-height:1.3; }
+th, td { padding:.5rem .4rem .5rem 0; border-bottom:1px solid var(--line); text-align:left; vertical-align:top; }
+td.good { color:var(--good); } td.bad { color:var(--bad); } td.unsure { color:var(--sun); }
+td.good, td.bad, td.unsure { font-weight:700; }
+footer { margin-top:1.5rem; padding-top:.6rem; border-top:1px solid var(--line); color:var(--soft); font-size:1rem; }
+footer p { margin:.3rem 0 0; }
+footer b { color:var(--text); }
+.links { display:flex; flex-wrap:wrap; column-gap:1.5rem; }
+.links a, .links button { display:inline-flex; align-items:center; min-height:46px; padding:0; border:0;
+  background:none; color:var(--text); text-decoration:underline; text-underline-offset:4px; }
+details { border-bottom:1px solid var(--line); }
+summary { padding:.85rem 0; font-weight:700; cursor:pointer; }
+.flow { stroke-dasharray:3 21; animation:flow 1.1s linear infinite; }
+@keyframes flow { to { stroke-dashoffset:-24; } }
+@media (prefers-reduced-motion:reduce) { .flow { animation:none; } }
+@media (max-height:700px) { .keys button { height:46px; } .reading input { font-size:2.3rem; } }
+@media (min-width:860px) {
+  #app { max-width:68rem; display:grid; grid-template-columns:1fr 26rem; gap:4rem; align-items:start; align-content:start; padding:clamp(2rem,9vh,6rem) 2rem 2rem; }
+  .pic { display:block; }
+  .pic .scene { margin-top:2rem; }
+  .bottom { margin-top:.6rem; }
+  h1 { font-size:2.3rem; }
+}
+</style>
+</head>
+<body>
+<div id="app"></div>
+<noscript>Please turn on JavaScript to use PVFundi.</noscript>
+<script>
+const CONTACT = {"whatsapp": "", "email": ""};
+const REPO_URL = "https://github.com/Henrywambua254/pvfundi";
+const APP_URL = "https://henrywambua254.github.io/pvfundi/";
+const KEY = "pvfundi-test-4";
+const PHASES = ["L1", "L2", "L3"];
+const WORDS = { good:"looks right", bad:"looks reversed", unsure:"not clear" };
+const ITEMS = {
+  home: [
+    ["Kettle", 2000, "Fill it to the top, so it does not boil and switch off too soon.", "kettle"],
+    ["Instant shower", 5000, "Keep the water running the whole time.", "shower"],
+    ["Room heater", 2000, "Set it to the highest heat.", "heater"],
+    ["Something else", 1500, "Pick something that stays on, not one that cuts in and out.", "appliance"]],
+  factory: [
+    ["Air compressor", 22000, "Make sure it is building pressure, not idling.", "compressor"],
+    ["Pump", 15000, "Run it with water, never dry.", "pump"],
+    ["Chiller or large AC", 30000, "It can take a few minutes before it really starts.", "chiller"],
+    ["Other machine", 15000, "Give it a steady load.", "machine"]] };
+const READY = {
+  home: [
+    ["Solar is off", "Use the PV switch (DC isolator), or test after dark"],
+    ["Battery is not discharging", "Stop it in the settings. Write down the old setting"],
+    ["Grid is on", "And no generator is running"]],
+  factory: [
+    ["Solar is off", "Stop the inverters from the app or switch, with the site's permission"],
+    ["No battery or generator is supplying", "Stop battery discharge. Write down the old setting"],
+    ["The machine is safe to start", "The operator agrees and nobody is working on it"]] };
+const QUESTIONS = [
+  ["The factory cannot stop working", "It does not have to. Use a break or shift change, and one large machine you can start alone. Other machines may keep running if their load is steady."],
+  ["My screen only shows one total", "A total can hide one reversed clamp. Look for L1, L2 and L3 on the inverter, the energy meter or the app."],
+  ["Which number do I type?", "The grid power, not load or solar. If it keeps jumping, wait, then use a middle value."],
+  ["My screen only shows + and -", "The inverter manual says which sign means buying from the grid. Do not guess it from a system you think is faulty."],
+  ["How do I stop the battery discharging?", "Look in the battery settings. On many hybrid inverters you can set the maximum discharge current to 0. Write down the old value and put it back after the test."],
+  ["The reading is slow to change", "Some apps update only every 5 minutes or so. The inverter's own screen is usually faster."],
+  ["Where is the clamp?", "It is a small ring around the main grid cable, often near the meter or main breaker. You do not need to touch it for this test."],
+  ["Is this safe?", "The test only uses a load, the PV switch and the inverter settings. In a factory, only the operator should start a machine. Do not open the meter box or move a clamp unless you are qualified."],
+  ["Where do my readings go?", "They stay on this phone unless you share them."]];
+const LOGO = `<div class="brand"><svg viewBox="0 0 48 48" fill="none" stroke-linecap="round" aria-hidden="true">
+<rect width="48" height="48" rx="11" fill="#ffd23f"/><circle cx="24" cy="20" r="10" stroke="#12284b" stroke-width="6"/>
+<path d="M14 20v19" stroke="#12284b" stroke-width="6"/>
+<path d="M28.5 15.5l7-7" stroke="#ffd23f" stroke-width="2.6" stroke-linecap="butt"/>
+<circle cx="24" cy="20" r="4.5" fill="#c4500f"/></svg><span>PVFundi<small>Clamp checker for solar fundis</small></span></div>`;
+const CHAT = CONTACT.whatsapp ? `<a href="https://wa.me/${CONTACT.whatsapp}" target="_blank" rel="noopener">WhatsApp Henry</a>` : "";
+const footer = extra => `<footer><div class="links">${extra}<button data-do="help">Help</button>${CHAT}</div>
+<p class="links" style="column-gap:.35rem;align-items:center">Made by <a href="https://github.com/Henrywambua254" target="_blank" rel="noopener">Henry Wambua</a></p></footer>`;
+
+const app = document.getElementById("app");
+const blank = unit => PHASES.map(() => ({ v:"", way:0, unit }));
+const fresh = () => ({ step:0, site:"", row:0, ready:[false,false,false], item:"", load:2000, three:false, phase:"", done:{},
+  bad:0, last:"", off:blank("W"), on:blank("W"), since:0, at:0 });
+function restore() {
+  try {
+    const old = JSON.parse(localStorage.getItem(KEY));
+    if (old && Date.now() - old.at < 3600000 && old.step > 0) return old;
+  } catch (e) {}
+  return fresh();
+}
+let s = restore(), help = false, guard = false, lock = null;
+function save() { try { localStorage.setItem(KEY, JSON.stringify({ ...s, at:Date.now() })); } catch (e) {} }
+
+const factory = () => s.site === "factory";
+const chosen = () => (ITEMS[s.site] || ITEMS.home).find(i => i[0] === s.item);
+const name = () => chosen() ? chosen()[3] : factory() ? "machine" : "appliance";
+const cap = t => t[0].toUpperCase() + t.slice(1);
+const side = () => s.step === 3 ? "off" : "on";
+const reading = () => s[side()][factory() ? s.row : 0];
+const watts = r => Number(r.v) * (r.unit === "kW" ? 1000 : 1) * (r.way || 1);
+const power = w => factory() ? (w / 1000).toLocaleString("en", { maximumFractionDigits:2 }) + " kW" : Math.round(w).toLocaleString("en") + " W";
+const show = r => power(Math.abs(watts(r))) + (watts(r) === 0 ? "" : watts(r) < 0 ? " selling" : " buying");
+const list = p => p.length === 3 ? "All three" : p.join(" and ");
+function missing(r) {
+  if (r.v === "" || isNaN(Number(r.v))) return "Type the reading";
+  return Number(r.v) !== 0 && !r.way ? "Buying or selling?" : "";
+}
+function missingAny(k) {
+  if (!factory()) return missing(s[k][0]);
+  const i = s[k].findIndex(r => missing(r));
+  return i < 0 ? "" : PHASES[i] + ": " + missing(s[k][i]).toLowerCase();
+}
+
+function decideFactory() {
+  const off = s.off.map(watts), on = s.on.map(watts), lim = Math.max(100, s.load * 0.02), it = "the " + name();
+  const move = on.map((v, i) => v - off[i]);
+  const size = move.map(Math.abs).sort((a, b) => a - b)[1];
+  const none = ["unsure", "unsure", "unsure"];
+  if (size < s.load / 3 * 0.2) return { look:"unsure", way:0, parts:none, title:"The readings hardly moved",
+    why:"Starting " + it + " did not stand out from the rest of the site.",
+    next:"Check that the screen updated and the machine was really working. If so, use a bigger machine or a quieter time." };
+  if (off.some((v, i) => (v < -lim && on[i] > 0) || (v > lim && on[i] < 0))) return { look:"unsure", way:0, parts:none, title:"Can't tell yet",
+    why:"A phase swapped between buying and selling, so another power source may be running.",
+    next:"Check that solar, the battery and any generator are really off." };
+  const ratio = move.map(m => m / size);
+  const parts = ratio.map((x, i) => x >= 0.6 && on[i] > 0 ? "good" : x <= -0.6 && on[i] < 0 ? "bad" : "unsure");
+  const pick = look => PHASES.filter((p, i) => parts[i] === look);
+  const bad = pick("bad"), odd = pick("unsure");
+  if (!bad.length && !odd.length) return { look:"good", way:1, parts, title:"All three clamps look right",
+    why:"Buying went up on every phase when " + it + " started.", next:"" };
+  if (bad.length && (odd.length || ratio.some(x => x > 1.6))) return { look:"unsure", way:0,
+    parts:parts.map(p => p === "good" ? p : "unsure"), title:"Check " + list([...bad, ...odd].sort()).replace("All", "all"),
+    why:"These phases do not match the others.",
+    next:"Two clamps may be swapped between phases, or one may be reversed and another dead. If you are qualified, check which cable each clamp is on." };
+  if (bad.length) {
+    const who = list(bad), twice = s.bad > 1;
+    return { look:"bad", way:-1, parts, title:twice ? who + " reversed, both times" : who + (bad.length === 1 ? " looks" : " look") + " reversed",
+      why:twice ? "Two tests gave the same answer." : "The site used more power, but " + (bad.length === 1 ? "this phase" : "these phases") + " moved towards selling.",
+      next:!twice ? "Do the test once more to be sure." : (bad.length === 3 ? "All three can also be on the wrong phases. " : "") +
+        "If you are qualified, check the arrow on each clamp and which phase it is on, following the manual. Then test again after the fix." };
+  }
+  return { look:"unsure", way:0, parts, title:"Check " + list(odd).replace("All", "all"), why:list(odd) + " did not move like the others.",
+    next:"The clamp may be dead, loose or on the wrong cable. Also check that " + it + " uses all three phases." };
+}
+
+function decide() {
+  if (factory()) return decideFactory();
+  const before = watts(s.off[0]), after = watts(s.on[0]), moved = (after - before) / s.load, it = "the " + name();
+  if (Math.abs(moved) < 0.15) return { look:"unsure", way:0, title:"The reading did not move",
+    why:cap(it) + " came on, but the grid reading stayed about the same.",
+    next:"Check that the screen updated, W or kW is right, and the socket is on this phase. If all are fine, the clamp may be dead or not connected." };
+  if ((before < -100 && after > 0) || (before > 100 && after < 0)) return { look:"unsure", way:0, title:"Can't tell yet",
+    why:"The reading swapped between buying and selling, so another power source may be running.",
+    next:"Check that solar, the battery and any generator are really off." };
+  if (moved >= 0.6 && moved <= 1.4 && after > 0) return { look:"good", way:1, title:"The clamp looks right",
+    why:"Buying went up by about as much as " + it + " uses.", next:"" };
+  if (moved <= -0.6 && moved >= -1.4 && after < 0) return s.bad > 1
+    ? { look:"bad", way:-1, title:"Reversed, both times", why:"Two tests gave the same answer.",
+        next:"If you are qualified, check the arrow on the clamp and which phase it is on, following the manual. Then test again after the fix." }
+    : { look:"bad", way:-1, title:"The clamp looks reversed", why:"The house used more power, but the reading moved towards selling.",
+        next:"Do the test once more to be sure." };
+  if (moved > 0 && after > 0) return { look:"unsure", way:1, title:"Right way, wrong size",
+    why:"Buying went up, but not by what " + it + " uses.",
+    next:"Check the watts on the label. If they are right, check the CT ratio and which phase the clamp is on." };
+  return { look:"unsure", way:0, title:"Can't tell yet", why:"These two readings do not fit together.",
+    next:"Something else may have switched on or off during the test." };
+}
+
+function picture(way, look) {
+  const color = { good:"var(--good)", bad:"var(--bad)", unsure:"var(--sun)" }[look] || "#fff";
+  const says = way === 1 ? "towards the building" : way === -1 ? "towards the grid" : "nowhere clear";
+  const mark = way === 0 ? `<text x="170" y="103" text-anchor="middle" font-size="38" font-weight="700" fill="${color}">?</text>`
+    : `<path d="M152 90h34M173 76l14 14-14 14" stroke="${color}" stroke-width="7"${way < 0 ? ' transform="rotate(180 170 90)"' : ""}/>`;
+  return `<svg class="scene" viewBox="0 0 340 170" role="img" aria-label="Power flows from grid to building. The clamp points ${says}."
+    fill="none" stroke-linecap="round" stroke-linejoin="round" font-family="inherit">
+    <path d="M42 134V40M22 54h40M28 72h28" stroke="#c9d5e9" stroke-width="6"/>
+    <path d="M42 90H264" stroke="var(--live)" stroke-width="12"/><path class="flow" d="M50 90H258" stroke="#fff" stroke-width="4"/>
+    <path d="${s.site === "home" ? "M258 134V84l32-28 32 28v50z" : "M256 134V72l22 16V72l22 16V72l22 16v46z"}" fill="var(--night)" stroke="#c9d5e9" stroke-width="6"/>
+    <rect x="132" y="54" width="76" height="72" rx="20" fill="var(--night)" stroke="${color}" stroke-width="8"/>${mark}
+    <g fill="#c9d5e9" font-size="16" text-anchor="middle"><text x="42" y="160">Grid</text><text x="170" y="160">Clamp</text><text x="290" y="160">${s.site === "home" ? "House" : "Site"}</text></g></svg>`;
+}
+
+const title = t => `<h1 tabindex="-1">${t}</h1>`;
+const nextButton = (label, need) => `<div class="bottom"><button class="go" data-do="next"${need ? " disabled" : ""}>${need || label}</button></div>`;
+const seg = (act, list, now) => `<div class="seg">` + list.map(([v, t]) =>
+  `<button data-do="${act}" data-arg="${v}" aria-pressed="${v === now}">${t}</button>`).join("") + "</div>";
+
+function readingView(k) {
+  const r = reading(), units = seg("unit", [["W", "W"], ["kW", "kW"]], r.unit);
+  const way = (n, a, b) => `<button class="pick" data-do="way" data-arg="${n}" aria-pressed="${r.way === n}"><b>${a}</b><small>${b}</small></button>`;
+  const keys = ["1","2","3","4","5","6","7","8","9",".","0","del"].map(c =>
+    `<button data-do="key" data-arg="${c}"${c === "del" ? ' aria-label="Delete">&#9003;' : ">" + c}</button>`).join("");
+  const wait = 'On for <b id="clock"></b>. Wait for the screen to update.';
+  const fields = factory()
+    ? `<div class="lead"><span>${k === "off" ? "Grid power on each phase" : 'On for <b id="clock"></b>'}</span>${units}</div>` + s[k].map((x, i) =>
+        `<button class="phase" data-do="row" data-arg="${i}" aria-pressed="${s.row === i}"><b>${PHASES[i]}</b><strong>${x.v || "--"} ${x.unit}</strong><span>${x.way > 0 ? "Buying" : x.way < 0 ? "Selling" : ""}</span></button>`).join("")
+    : `<p class="soft">${k === "off" ? "Type the grid power" + (s.phase ? " on " + s.phase : "") + ", not the load." : wait}</p>
+      <div class="reading"><input id="num" inputmode="none" autocomplete="off" placeholder="--" aria-label="Grid reading" value="${r.v}">${units}</div>`;
+  return title(cap(name()) + (k === "off" ? " off" : " on")) + fields + `<div class="keys">${keys}</div>
+    <div class="two">${way(1, "Buying", "from the grid")}${way(-1, "Selling", "to the grid")}</div>` +
+    nextButton(k === "off" ? "Next" : "See the answer", missingAny(k));
+}
+
+function resultView() {
+  const d = decide(), left = s.three ? PHASES.find(p => !s.done[p]) : "";
+  const lines = ["PVFundi grid clamp test, " + new Date().toLocaleString([], { dateStyle:"medium", timeStyle:"short" }),
+    (s.phase ? s.phase + ": " : "") + d.title, cap(name()) + " " + power(s.load)];
+  if (factory()) PHASES.forEach((p, i) => lines.push(p + ": off " + show(s.off[i]) + ", on " + show(s.on[i]) + ", " + WORDS[d.parts[i]]));
+  else lines.push("Off: " + show(s.off[0]) + ". On: " + show(s.on[0]) + ".");
+  if (s.three) lines.push(PHASES.map(p => p + " " + (WORDS[s.done[p]] || "not tested")).join(", "));
+  lines.push("Test yours: " + APP_URL);
+  const share = c => `<a class="${c}" target="_blank" rel="noopener" href="https://wa.me/?text=${encodeURIComponent(lines.join("\n"))}">Share on WhatsApp</a>`;
+  const again = (c, t) => `<button class="${c}" data-do="again">${t}</button>`;
+  const actions = d.look === "unsure" ? again("go", "Test again") + '<button class="plain" data-do="help">Get help</button>'
+    : d.look === "bad" && s.bad < 2 ? again("go", "Test again to confirm") + share("plain")
+    : left ? `<button class="go" data-do="phase" data-arg="${left}">Test ${left}</button>` + share("plain")
+    : share("go") + again("plain", d.look === "bad" ? "Test after the fix" : "Test again");
+  const facts = factory()
+    ? `<table><thead><tr><th>Phase</th><th>Off</th><th>On</th><th>Clamp</th></tr></thead><tbody>${PHASES.map((p, i) =>
+        `<tr><th>${p}</th><td>${show(s.off[i])}</td><td>${show(s.on[i])}</td><td class="${d.parts[i]}">${cap(WORDS[d.parts[i]])}</td></tr>`).join("")}</tbody></table>`
+    : `<dl><div><dt>${cap(name())} off</dt><dd>${show(s.off[0])}</dd></div><div><dt>${cap(name())} on</dt><dd>${show(s.on[0])}</dd></div></dl>`;
+  return `<div class="${d.look}">${title((s.phase ? s.phase + ": " : "") + d.title)}</div><p>${d.why} ${d.next}</p>${facts}
+    <div class="links"><button data-do="change">Change a reading</button></div>` +
+    (s.three ? `<div class="phases">${PHASES.map(p => `<div class="${s.done[p] || ""}"><b>${p}</b>${cap(WORDS[s.done[p]] || "not tested")}</div>`).join("")}</div>` : "") +
+    `<div class="bottom">${actions}</div>
+    <p class="note">When you finish, ${factory() ? "start the inverters again" : "switch solar on"} and put the battery setting back.</p>${footer('<button data-do="fresh">New site</button>')}`;
+}
+
+function helpView() {
+  const links = [];
+  if (CONTACT.whatsapp) links.push(`<a href="https://wa.me/${CONTACT.whatsapp}?text=Hi%20Henry%2C%20I%20need%20help%20with%20PVFundi." target="_blank" rel="noopener">WhatsApp Henry</a>`);
+  if (CONTACT.email) links.push(`<a href="mailto:${CONTACT.email}?subject=PVFundi%20help">Email Henry</a>`);
+  links.push(`<a href="${REPO_URL}/issues" target="_blank" rel="noopener">Report a problem on GitHub</a>`,
+    `<a href="${REPO_URL}" target="_blank" rel="noopener">Source code</a>`);
+  return title("Help") + QUESTIONS.map(q => `<details><summary>${q[0]}</summary><p class="soft">${q[1]}</p></details>`).join("") +
+    `<h2>Still stuck?</h2><div class="links">${links.join("")}</div>
+    <div class="bottom"><button class="go" data-do="help">Close help</button></div>`;
+}
+
+const views = [
+  () => title("Is the grid clamp the right way round?") + `<p class="soft">Start one big load, type the readings, get the answer.</p>
+    <div class="bottom"><button class="go" data-do="start" data-arg="factory">Factory or large site</button>
+    <button class="plain" data-do="start" data-arg="home">Home or small shop</button></div>` + footer(""),
+  () => title("Before you test") + READY[s.site].map((r, i) => `<button class="pick row" data-do="ready" data-arg="${i}" aria-pressed="${s.ready[i]}">
+    <svg class="box" viewBox="0 0 24 24" fill="none" aria-hidden="true"><path d="M5 12l5 5 9-10" stroke="#12284b" stroke-width="3.5"/></svg>
+    <span><b>${r[0]}</b><small>${r[1]}</small></span></button>`).join("") + nextButton("Next", s.ready.every(Boolean) ? "" : "Tick all three"),
+  () => title(factory() ? "Which machine will you start?" : "What will you switch on?") + `<div class="two">` + ITEMS[s.site].map((it, i) =>
+      `<button class="pick" data-do="item" data-arg="${i}" aria-pressed="${s.item === it[0]}"><b>${it[0]}</b></button>`).join("") + "</div>" +
+    (s.item ? `<div class="stepper"><button data-do="load" data-arg="-1" aria-label="Less">-</button><b>${power(s.load)}</b>
+      <button data-do="load" data-arg="1" aria-label="More">+</button></div>` : "") +
+    (factory() ? `<p class="soft">${s.item ? "Roughly what its plate says. " : ""}It must use all three phases, and be big enough to stand out from the rest of the site.</p>`
+      : (s.item ? `<p class="soft">Match the watts on its label.</p>` : "") +
+        "<h2>Power supply</h2>" + seg("three", [["1", "Single phase"], ["3", "Three phase"]], s.three ? "3" : "1") +
+        (s.three ? seg("pickphase", PHASES.map(p => [p, p]), s.phase) + `<p class="soft" style="margin-top:.6rem">Use a socket on ${s.phase}.</p>` : "")) +
+    nextButton("Next", s.item ? "" : factory() ? "Choose a machine" : "Choose an appliance"),
+  () => readingView("off"),
+  () => title((factory() ? "Now start the " : "Now switch on the ") + name()) +
+    `<p class="soft">${chosen() ? chosen()[2] : ""} ${factory() ? "Keep the other machines steady while you test." : "Leave everything else as it is."}</p>` + nextButton(factory() ? "It is running" : "It is on"),
+  () => readingView("on"),
+  resultView];
+
+function draw(moved) {
+  const d = s.step === 6 ? decide() : null;
+  if (moved) s.row = 0;
+  const way = d ? d.way : s.step === 3 || s.step === 5 ? reading().way || 1 : 1;
+  const top = !help && s.step > 0 && s.step < 6 ? `<div class="top"><button class="icon" data-do="back" aria-label="Back">
+    <svg width="28" height="28" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M15 5l-7 7 7 7"/></svg></button>
+    <div class="track" role="progressbar" aria-label="Progress" aria-valuemin="0" aria-valuemax="5" aria-valuenow="${s.step}"><i style="width:${s.step * 20}%"></i></div>
+    <button class="icon ask" data-do="help" aria-label="Help">?</button></div>` : "";
+  app.dataset.step = help ? "help" : s.step;
+  app.innerHTML = `<div class="pic">${LOGO}${picture(way, d && d.look)}</div><main class="side">${top}${help ? helpView() : views[s.step]()}</main>`;
+  tick();
+  save();
+  awake();
+  if (moved) { window.scrollTo(0, 0); app.querySelector("h1").focus({ preventScroll:true }); }
+}
+function tick() {
+  const c = document.getElementById("clock");
+  if (!c) return;
+  const t = Math.max(0, Math.floor((Date.now() - s.since) / 1000));
+  c.textContent = Math.floor(t / 60) + ":" + String(t % 60).padStart(2, "0");
+}
+async function awake() {
+  const want = s.step === 4 || s.step === 5;
+  try {
+    if (want && !lock) { lock = true; lock = await navigator.wakeLock.request("screen"); }
+    else if (!want && lock && lock.release) { const old = lock; lock = null; await old.release(); }
+  } catch (e) { lock = null; }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) { lock = null; awake(); } });
+
+const clear = () => { const u = s.off[0].unit; s.off = blank(u); s.on = blank(u); s.step = 3; };
+const uncount = () => { if (decide().look === "bad") s.bad--; };
+function stepBack() {
+  if (help) help = false;
+  else if (s.step > 0) { if (s.step === 6) uncount(); s.step--; }
+  draw(true);
+}
+const actions = {
+  help() { help = !help; draw(true); },
+  back: stepBack,
+  start(v) { s = fresh(); s.site = v; if (v === "factory") { s.off = blank("kW"); s.on = blank("kW"); } s.step = 1; draw(true); },
+  next() {
+    if (s.step === 4) { s.since = Date.now(); if (!s.on.some(r => r.v)) s.on.forEach(r => { r.unit = s.off[0].unit; }); }
+    s.step++;
+    if (s.step === 6) {
+      const d = decide(), key = d.look + (d.parts || "");
+      s.bad = d.look !== "bad" ? 0 : s.last === key ? s.bad + 1 : 1;
+      s.last = key;
+      if (s.three) s.done[s.phase] = d.look;
+    }
+    draw(true);
+  },
+  again() { if (s.bad > 1) s.bad = 0; clear(); draw(true); },
+  change() { uncount(); s.step = 3; draw(true); },
+  phase(p) { s.phase = p; s.bad = 0; clear(); draw(true); },
+  fresh() { s = fresh(); draw(true); },
+  ready(i) { s.ready[i] = !s.ready[i]; draw(); },
+  item(i) { [s.item, s.load] = ITEMS[s.site][i]; draw(); },
+  load(n) {
+    const step = !factory() ? 100 : s.load >= 100000 ? 10000 : s.load >= 30000 ? 5000 : 1000;
+    s.load = Math.min(factory() ? 1000000 : 12000, Math.max(factory() ? 3000 : 1000, s.load + Number(n) * step)); draw();
+  },
+  three(v) { s.three = v === "3"; s.phase = s.three ? s.phase || "L1" : ""; s.done = {}; s.bad = 0; draw(); },
+  pickphase(p) { s.phase = p; s.bad = 0; draw(); },
+  row(i) { s.row = Number(i); draw(); },
+  unit(u) { s[side()].forEach(r => { r.unit = u; }); draw(); },
+  way(n) { reading().way = Number(n); if (factory() && s.row < 2 && !missing(reading())) s.row++; draw(); },
+  key(c) {
+    const r = reading();
+    if (c === "del") r.v = r.v.slice(0, -1);
+    else if (r.v.length < 7 && !(c === "." && r.v.includes("."))) r.v = r.v === "0" && c !== "." ? c : r.v + c;
+    draw();
+  }
+};
+function guardBack() { if (!guard && (s.step > 0 || help)) { history.pushState(null, ""); guard = true; } }
+window.addEventListener("popstate", () => { guard = false; stepBack(); guardBack(); });
+app.addEventListener("click", e => {
+  const b = e.target.closest("[data-do]");
+  if (!b || b.disabled) return;
+  const step = s.step, act = b.dataset.do, arg = b.dataset.arg;
+  actions[act](arg);
+  guardBack();
+  if (s.step === step && act !== "help") {
+    const same = app.querySelector(`[data-do="${act}"]` + (arg ? `[data-arg="${arg}"]` : ""));
+    if (same) same.focus({ preventScroll:true });
+  }
+});
+app.addEventListener("input", e => {
+  if (e.target.id !== "num") return;
+  const p = e.target.value.replace(",", ".").replace(/[^0-9.]/g, "").split(".");
+  const r = reading(), go = app.querySelector(".go");
+  r.v = (p.length > 1 ? p[0] + "." + p.slice(1).join("") : p[0]).slice(0, 7);
+  e.target.value = r.v;
+  go.disabled = !!missing(r);
+  go.textContent = missing(r) || (s.step === 3 ? "Next" : "See the answer");
+  save();
+});
+app.addEventListener("keydown", e => { if (e.target.id === "num" && e.key === "Enter" && !missing(reading())) actions.next(); });
+document.addEventListener("keydown", e => {
+  if (help || !factory() || (s.step !== 3 && s.step !== 5) || e.ctrlKey || e.metaKey) return;
+  if (/^[0-9.]$/.test(e.key)) actions.key(e.key);
+  else if (e.key === "Backspace") actions.key("del");
+});
+setInterval(tick, 1000);
+draw();
+if ("serviceWorker" in navigator && location.protocol === "https:") navigator.serviceWorker.register("sw.js");
+</script>
+</body>
+</html>
